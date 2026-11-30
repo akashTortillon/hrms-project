@@ -51,6 +51,17 @@ const attendanceSchema = new mongoose.Schema(
       default: 0 // 0=None/OnTime, 1=Tier1, 2=Tier2, 3=Tier3(Max)
     },
 
+    // WhatsApp "you were late" message (services/lateAlertService.js). Written once per row so
+    // re-processing the same shift never messages the employee twice.
+    lateNotice: {
+      status: { type: String, enum: ["PENDING", "SENT", "FAILED", "SKIPPED"] },
+      attempts: { type: Number, default: 0 },
+      minutesLate: Number,
+      to: String,
+      message: String, // error / skip reason, or the text that was sent
+      at: Date
+    },
+
     leaveType: {
       type: String,
       default: null

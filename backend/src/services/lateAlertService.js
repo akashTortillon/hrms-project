@@ -1,0 +1,138 @@
+import Attendance from "../models/attendanceModel.js";
+
+// Sends a WhatsApp message to an employee who badged in late, through a self-hosted OpenWA
+// gateway (https://github.com/rmyndharis/OpenWA, REST: POST /api/sessions/:id/messages/send-text).
+//
+// Off unless WHATSAPP_LATE_ALERTS_ENABLED=true (Tasty only) and the gateway is configured:
+//   OPENWA_API_URL      e.g. http://127.0.0.1:2785      (no trailing slash)
+//   OPENWA_API_KEY      an OPERATOR key scoped to the one session
+//   OPENWA_SESSION_ID   id of the linked WhatsApp session
+// Optional:
+//   WHATSAPP_DEFAULT_COUNTRY_CODE   default 971 - for phone numbers saved in local format (05x...)
+//   WHATSAPP_LATE_MAX_AGE_MINUTES   default 120 - only check-ins this recent are messaged, so a
+//                                   Sync that rebuilds old days never messages anyone about them
+//   WHATSAPP_SEND_DELAY_MS          default 4000 - gap between two sends (WhatsApp ban risk)
+//
+// Never throws into the caller: a down gateway must not break attendance processing. The outcome
+// is stored on attendance.lateNotice, which also makes it once-per-row.
+
+const REQUEST_TIMEOUT_MS = 15000;
+const MAX_ATTEMPTS = 3;
+
+const DEFAULT_TEMPLATE =
+  "Dear {name}, your attendance is recorded {minutes} {minutesWord} after your scheduled reporting time. Please ensure punctuality.\n\nThank you for your cooperation.";
+
+export const isLateAlertEnabled = () =>
+  process.env.WHATSAPP_LATE_ALERTS_ENABLED === "true" &&
+  !!(process.env.OPENWA_API_URL && process.env.OPENWA_API_KEY && process.env.OPENWA_SESSION_ID);
+
+// "+971 54 317 2131" / "0543172131" / "543172131" / "00971543172131" -> "971543172131"
+// Numbers saved with their own country code (+91..., +971...) are kept as they are. Returns null
+// when it cannot be a phone number.
+export const normalizeWhatsAppNumber = (phone, defaultCountryCode = process.env.WHATSAPP_DEFAULT_COUNTRY_CODE || "971") => {
+  let digits = String(phone ?? "").replace(/\D/g, "");
+  if (!digits) return null;
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  else if (digits.startsWith("0")) digits = defaultCountryCode + digits.slice(1);
+  else if (digits.length <= 9) digits = defaultCountryCode + digits;
+  return digits.length >= 10 && digits.length <= 15 ? digits : null;
+};
+
+export const buildLateMessage = (name, minutes, template = process.env.WHATSAPP_LATE_TEMPLATE || DEFAULT_TEMPLATE) =>
+  template
+    .replace(/\{name\}/g, (name || "Employee").trim())
+    .replace(/\{minutes\}/g, String(minutes))
+    .replace(/\{minutesWord\}/g, minutes === 1 ? "minute" : "minutes");
+
+// One send at a time with a pause between them, so 15 late staff in one sync are not a burst.
+let sendChain = Promise.resolve();
+const enqueue = (task) => {
+  const run = sendChain.then(task, task);
+  sendChain = run.catch(() => {}).then(() => new Promise((r) => setTimeout(r, parseInt(process.env.WHATSAPP_SEND_DELAY_MS) || 4000)));
+  return run;
+};
+
+const sendText = async (chatId, text, idempotencyKey) => {
+  const base = process.env.OPENWA_API_URL.replace(/\/+$/, "");
+  const response = await fetch(`${base}/api/sessions/${encodeURIComponent(process.env.OPENWA_SESSION_ID)}/messages/send-text`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-API-Key": process.env.OPENWA_API_KEY,
+      "Idempotency-Key": idempotencyKey
+    },
+    body: JSON.stringify({ chatId, text }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+  });
+  if (!response.ok) {
+    let detail = "";
+    try { detail = JSON.stringify(await response.json()); } catch { /* no body */ }
+    throw new Error(`OpenWA HTTP ${response.status}${detail ? ` ${detail.slice(0, 300)}` : ""}`);
+  }
+};
+
+const describeError = (error) => {
+  const cause = error.cause?.code || error.cause?.message;
+  return `${error.message}${cause ? ` (${cause})` : ""}`;
+};
+
+/**
+ * Messages an employee about a late check-in, once per attendance row.
+ *
+ * @param {Object} args
+ * @param {Object} args.attendanceId  the Attendance row's _id
+ * @param {Object} args.employee      needs { name, phone, status }
+ * @param {number} args.minutesLate   minutes after the reporting time
+ * @param {Date}   args.checkedInAt   the check-in punch's timestamp
+ * @returns {Promise<string>} what happened: SENT | FAILED | SKIPPED | "IGNORED" (nothing recorded)
+ */
+export const notifyLateArrival = async ({ attendanceId, employee, minutesLate, checkedInAt }) => {
+  try {
+    if (!isLateAlertEnabled() || !attendanceId || !(minutesLate > 0)) return "IGNORED";
+
+    // Old check-ins (a Sync rebuilding history) are never messaged about.
+    const maxAgeMs = (parseInt(process.env.WHATSAPP_LATE_MAX_AGE_MINUTES) || 120) * 60 * 1000;
+    if (!checkedInAt || Date.now() - new Date(checkedInAt).getTime() > maxAgeMs) return "IGNORED";
+    if (employee?.status && employee.status !== "Active") return "IGNORED";
+
+    // Claim the row: only one caller can move it from "no notice" (or a FAILED one with attempts
+    // left) to PENDING, so overlapping syncs cannot send twice.
+    const claimed = await Attendance.findOneAndUpdate(
+      {
+        _id: attendanceId,
+        $or: [
+          { "lateNotice.status": { $exists: false } },
+          { "lateNotice.status": "FAILED", "lateNotice.attempts": { $lt: MAX_ATTEMPTS } }
+        ]
+      },
+      { $set: { "lateNotice.status": "PENDING", "lateNotice.minutesLate": minutesLate, "lateNotice.at": new Date() }, $inc: { "lateNotice.attempts": 1 } },
+      { new: true }
+    );
+    if (!claimed) return "IGNORED";
+
+    const finish = async (status, message, to) => {
+      await Attendance.updateOne(
+        { _id: attendanceId },
+        { $set: { "lateNotice.status": status, "lateNotice.message": message, "lateNotice.to": to || null, "lateNotice.at": new Date() } }
+      );
+      return status;
+    };
+
+    const number = normalizeWhatsAppNumber(employee?.phone);
+    if (!number) return finish("SKIPPED", employee?.phone ? `Phone number "${employee.phone}" is not usable` : "Employee has no phone number");
+
+    const text = buildLateMessage(employee.name, minutesLate);
+    try {
+      await enqueue(() => sendText(`${number}@c.us`, text, `late-${attendanceId}`));
+      console.log(`[LateAlert] Sent to ${employee.name} (${number}): ${minutesLate} min late`);
+      return finish("SENT", text, number);
+    } catch (error) {
+      const reason = describeError(error);
+      console.warn(`[LateAlert] Could not message ${employee.name} (${number}): ${reason}`);
+      return finish("FAILED", reason, number);
+    }
+  } catch (error) {
+    console.error("[LateAlert] Unexpected error:", error.message);
+    return "IGNORED";
+  }
+};

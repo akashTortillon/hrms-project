@@ -1,9 +1,11 @@
 import Employee from "../models/employeeModel.js";
 import Attendance from "../models/attendanceModel.js";
 import BiometricTransaction from "../models/biometricTransactionModel.js";
+import { notifyLateArrival } from "./lateAlertService.js";
 import {
   getShiftRules,
   calculateLateTier,
+  calculateLateMinutes,
   getApprovedLeavesMap,
   isLeave,
   assignPunchesToShiftDays,
@@ -191,6 +193,18 @@ class AttendanceProcessor {
           lateTier = 0;
         }
 
+        // WhatsApp "you were late" message (Tasty; off unless configured). Fire-and-forget and
+        // once per row - see lateAlertService.js. Never for a dry run.
+        const alertIfLate = (attendanceId) => {
+          if (dryRun || status !== "Late" || !summary.checkIn) return;
+          notifyLateArrival({
+            attendanceId,
+            employee,
+            minutesLate: calculateLateMinutes(summary.checkIn, rules),
+            checkedInAt: occPunches[0]?.timestamp
+          });
+        };
+
         if (existingRecord) {
           // If times are already identical, skip to prevent unnecessary writes/triggers
           if (
@@ -227,6 +241,7 @@ class AttendanceProcessor {
             existingRecord.workHours = summary.workHours;
             existingRecord.shift = shiftName;
             await existingRecord.save();
+            alertIfLate(existingRecord._id);
           }
           stats.updated++;
         } else {
@@ -237,7 +252,7 @@ class AttendanceProcessor {
               after: { checkIn: summary.checkIn, checkOut: summary.checkOut, nextDay: summary.checkOutNextDay, status }
             });
           } else {
-            await Attendance.create({
+            const created = await Attendance.create({
               employee: employee._id,
               date: shiftDate,
               shift: shiftName,
@@ -248,6 +263,7 @@ class AttendanceProcessor {
               lateTier,
               workHours: summary.workHours
             });
+            alertIfLate(created._id);
           }
           stats.created++;
         }

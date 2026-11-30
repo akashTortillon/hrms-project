@@ -327,6 +327,10 @@ export const getShiftRules = async (shiftName) => {
   return {
     start: start || "00:00",
     end: end || "00:00",
+    // The time staff are TOLD to report: the start written in the shift's own name when it has
+    // one ("Shift -> 4 PM-4 AM" -> 16:00), else the saved start. The saved start often carries a
+    // 1h grace (15:00 for a 4 PM shift), so it is not what an employee should be told.
+    reportTime: fromName ? fromName.start : (start || "00:00"),
     lateLimit: meta.lateLimit || null,
     latePolicy: meta.latePolicy || [],
     buffers
@@ -377,6 +381,14 @@ export const calculateLateTier = (checkInTime, rules) => {
   if (checkInMin <= bufferMins[2]) return 2; // Between Buf2 and Buf3
 
   return 3; // > Buf3
+};
+
+// Minutes between the shift's reporting time and the check-in ("HH:MM"), for the "you were late"
+// message. Time-of-day arithmetic, so it works across midnight; 0 when there is no check-in.
+export const calculateLateMinutes = (checkInTime, rules) => {
+  if (!checkInTime) return 0;
+  const report = rules.reportTime || rules.start;
+  return (toMinutes(checkInTime) - toMinutes(report) + 24 * 60) % (24 * 60);
 };
 
 // Builds a Set of "YYYY-MM-DD" strings from a SystemSettings.holidays array. Pulled out
