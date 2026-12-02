@@ -1,12 +1,20 @@
 import Attendance from "../models/attendanceModel.js";
 
-// Sends a WhatsApp message to an employee who badged in late, through a self-hosted OpenWA
-// gateway (https://github.com/rmyndharis/OpenWA, REST: POST /api/sessions/:id/messages/send-text).
+// Sends a WhatsApp message to an employee who badged in late, through a self-hosted gateway.
+// Two gateways are supported, picked with WHATSAPP_PROVIDER (default "openwa"):
+//   openwa  OpenWA (https://github.com/rmyndharis/OpenWA, POST /api/sessions/:id/messages/send-text)
+//   gowa    go-whatsapp-web-multidevice (https://github.com/aldinokemal/go-whatsapp-web-multidevice,
+//           POST /send/message). Unofficial WhatsApp Web protocol: use a dedicated number.
 //
-// Off unless WHATSAPP_LATE_ALERTS_ENABLED=true (Tasty only) and the gateway is configured:
-//   OPENWA_API_URL      e.g. http://127.0.0.1:2785      (no trailing slash)
-//   OPENWA_API_KEY      an OPERATOR key scoped to the one session
-//   OPENWA_SESSION_ID   id of the linked WhatsApp session
+// Off unless WHATSAPP_LATE_ALERTS_ENABLED=true (Tasty only) and the chosen gateway is configured:
+//   OpenWA:
+//     OPENWA_API_URL      e.g. http://127.0.0.1:2785      (no trailing slash)
+//     OPENWA_API_KEY      an OPERATOR key scoped to the one session
+//     OPENWA_SESSION_ID   id of the linked WhatsApp session
+//   GOWA:
+//     GOWA_API_URL        e.g. http://127.0.0.1:3000      (no trailing slash)
+//     GOWA_BASIC_AUTH     optional "user:pass" (the gateway's APP_BASIC_AUTH)
+//     GOWA_DEVICE_ID      optional, only when several devices are linked
 // Optional:
 //   WHATSAPP_DEFAULT_COUNTRY_CODE   default 971 - for phone numbers saved in local format (05x...)
 //   WHATSAPP_LATE_MAX_AGE_MINUTES   default 120 - only check-ins this recent are messaged, so a
@@ -22,9 +30,15 @@ const MAX_ATTEMPTS = 3;
 const DEFAULT_TEMPLATE =
   "Dear {name}, your attendance is recorded {minutes} {minutesWord} after your scheduled reporting time. Please ensure punctuality.\n\nThank you for your cooperation.";
 
-export const isLateAlertEnabled = () =>
-  process.env.WHATSAPP_LATE_ALERTS_ENABLED === "true" &&
-  !!(process.env.OPENWA_API_URL && process.env.OPENWA_API_KEY && process.env.OPENWA_SESSION_ID);
+// Which gateway sends the message. Anything other than "gowa" keeps the original OpenWA behaviour.
+export const getWhatsAppProvider = () =>
+  String(process.env.WHATSAPP_PROVIDER || "openwa").trim().toLowerCase() === "gowa" ? "gowa" : "openwa";
+
+export const isLateAlertEnabled = () => {
+  if (process.env.WHATSAPP_LATE_ALERTS_ENABLED !== "true") return false;
+  if (getWhatsAppProvider() === "gowa") return !!process.env.GOWA_API_URL;
+  return !!(process.env.OPENWA_API_URL && process.env.OPENWA_API_KEY && process.env.OPENWA_SESSION_ID);
+};
 
 // "+971 54 317 2131" / "0543172131" / "543172131" / "00971543172131" -> "971543172131"
 // Numbers saved with their own country code (+91..., +971...) are kept as they are. Returns null
@@ -52,7 +66,7 @@ const enqueue = (task) => {
   return run;
 };
 
-const sendText = async (chatId, text, idempotencyKey) => {
+const sendViaOpenWA = async (number, text, idempotencyKey) => {
   const base = process.env.OPENWA_API_URL.replace(/\/+$/, "");
   const response = await fetch(`${base}/api/sessions/${encodeURIComponent(process.env.OPENWA_SESSION_ID)}/messages/send-text`, {
     method: "POST",
@@ -61,7 +75,7 @@ const sendText = async (chatId, text, idempotencyKey) => {
       "X-API-Key": process.env.OPENWA_API_KEY,
       "Idempotency-Key": idempotencyKey
     },
-    body: JSON.stringify({ chatId, text }),
+    body: JSON.stringify({ chatId: `${number}@c.us`, text }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
   });
   if (!response.ok) {
@@ -70,6 +84,33 @@ const sendText = async (chatId, text, idempotencyKey) => {
     throw new Error(`OpenWA HTTP ${response.status}${detail ? ` ${detail.slice(0, 300)}` : ""}`);
   }
 };
+
+// go-whatsapp-web-multidevice: POST /send/message { phone, message }. A 2xx whose JSON body says
+// something other than code "SUCCESS" is still a failure.
+const sendViaGowa = async (number, text) => {
+  const base = process.env.GOWA_API_URL.replace(/\/+$/, "");
+  const headers = { "Content-Type": "application/json" };
+  if (process.env.GOWA_BASIC_AUTH) {
+    headers.Authorization = `Basic ${Buffer.from(process.env.GOWA_BASIC_AUTH).toString("base64")}`;
+  }
+  if (process.env.GOWA_DEVICE_ID) headers["X-Device-Id"] = process.env.GOWA_DEVICE_ID;
+
+  const response = await fetch(`${base}/send/message`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ phone: `${number}@s.whatsapp.net`, message: text }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+  });
+  let body = null;
+  try { body = await response.json(); } catch { /* no JSON body */ }
+  if (!response.ok || (body && body.code && String(body.code).toUpperCase() !== "SUCCESS")) {
+    const detail = body ? JSON.stringify(body).slice(0, 300) : "";
+    throw new Error(`GOWA HTTP ${response.status}${detail ? ` ${detail}` : ""}`);
+  }
+};
+
+const sendText = (number, text, idempotencyKey) =>
+  getWhatsAppProvider() === "gowa" ? sendViaGowa(number, text) : sendViaOpenWA(number, text, idempotencyKey);
 
 const describeError = (error) => {
   const cause = error.cause?.code || error.cause?.message;
@@ -123,7 +164,7 @@ export const notifyLateArrival = async ({ attendanceId, employee, minutesLate, c
 
     const text = buildLateMessage(employee.name, minutesLate);
     try {
-      await enqueue(() => sendText(`${number}@c.us`, text, `late-${attendanceId}`));
+      await enqueue(() => sendText(number, text, `late-${attendanceId}`));
       console.log(`[LateAlert] Sent to ${employee.name} (${number}): ${minutesLate} min late`);
       return finish("SENT", text, number);
     } catch (error) {
