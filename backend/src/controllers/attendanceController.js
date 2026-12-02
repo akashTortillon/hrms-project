@@ -1393,6 +1393,17 @@ export const exportAttendance = async (req, res) => {
         row["Incomplete"] = incomplete;
         row["Leave"] = leave;
 
+        // Attendance % (client formula): Present total = Present + Late, Absent total = Absent +
+        // Incomplete, Total Days = the two together. Leave, weekly offs, holidays and flex offs
+        // are not counted. Stored as a fraction (0.5) and shown as 50.00% via the cell format below.
+        const presentTotal = present + late;
+        const absentTotal = absent + incomplete;
+        const totalDays = presentTotal + absentTotal;
+        row["Total Days"] = totalDays;
+        row["Present Total"] = presentTotal;
+        row["Absent Total"] = absentTotal;
+        row["Attendance %"] = totalDays > 0 ? Math.round((presentTotal / totalDays) * 10000) / 10000 : 0;
+
         // Determine if row matches Shift Filter (if applied)
         // Using Default Shift
         if (shift && (emp.shift || "Day Shift") !== shift) return null;
@@ -1400,7 +1411,7 @@ export const exportAttendance = async (req, res) => {
         return row;
       }).filter(r => r !== null);
 
-      headers = ["Employee ID", "Name", "Department", "Branch", "Shift", "Present", "Late", "Absent", "Incomplete", "Leave", ...days.map(dayLabel)];
+      headers = ["Employee ID", "Name", "Department", "Branch", "Shift", "Present", "Late", "Absent", "Incomplete", "Leave", "Total Days", "Present Total", "Absent Total", "Attendance %", ...days.map(dayLabel)];
 
     } else {
       // --- DAILY EXPORT ---
@@ -1443,6 +1454,17 @@ export const exportAttendance = async (req, res) => {
     // Generate Excel
     const worksheet = XLSX.utils.json_to_sheet(finalRows);
 
+    // "Attendance %" holds a fraction - show it as a percentage with 2 decimals in Excel.
+    if (finalRows.length) {
+      const pctCol = Object.keys(finalRows[0]).indexOf("Attendance %");
+      if (pctCol >= 0) {
+        for (let r = 1; r <= finalRows.length; r++) {
+          const cell = worksheet[XLSX.utils.encode_cell({ r, c: pctCol })];
+          if (cell && cell.t === "n") cell.z = "0.00%";
+        }
+      }
+    }
+
     // Formatting cols
     const colWidths = [
       { wch: 12 }, // ID 
@@ -1455,6 +1477,14 @@ export const exportAttendance = async (req, res) => {
       { wch: 10 },
       { wch: 10 },
     ];
+    // The Total Days / Present Total / Absent Total / Attendance % columns come after the day
+    // columns in the monthly export, so size them by header name instead of by position.
+    if (finalRows.length) {
+      const wideCols = new Set(["Total Days", "Present Total", "Absent Total", "Attendance %"]);
+      Object.keys(finalRows[0]).forEach((key, i) => {
+        if (wideCols.has(key)) colWidths[i] = { wch: 14 };
+      });
+    }
     worksheet["!cols"] = colWidths;
 
     const workbook = XLSX.utils.book_new();
