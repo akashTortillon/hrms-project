@@ -43,6 +43,13 @@ const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 // of the printed rows.
 const sumAmounts = (items = []) => round2((items || []).reduce((s, i) => s + round2(Number(i?.amount || 0)), 0));
 
+// Net salary payable is a whole-dirham figure: the nearest whole number of the exact
+// 2dp net (3766.67 -> 3767). Applied everywhere netSalary is written, so the payslip,
+// payroll tables/exports and the bank SIF file all carry the same rounded amount. Line
+// items and totals stay at 2dp; the payslip shows the difference as a "Rounding
+// Adjustment" row (see buildPayslipRows).
+const roundNet = (n) => Math.round(round2(n));
+
 // True only if an active PAYROLL_RULE Master resolves to an automatic ABSENT_DAYS
 // deduction - mirrors the exact predicate generatePayroll's Dynamic Rule Engine
 // uses (including the legacy code==="LOP"/name-includes-"Unpaid" fallback for
@@ -1435,7 +1442,7 @@ export const generatePayroll = async (req, res) => {
             const roundedBasic = round2(basicSalary);
             const finalAllowances = sumAmounts(allowanceList);
             const finalDeductions = sumAmounts(deductionList);
-            const netSalary = round2(roundedBasic + finalAllowances - finalDeductions);
+            const netSalary = roundNet(roundedBasic + finalAllowances - finalDeductions);
 
             // 5. Prepare Record — identity is the exact period (employee + periodStart +
             // periodEnd), not derived month/year, so regenerating the same period
@@ -1685,7 +1692,7 @@ export const addAdjustment = async (req, res) => {
         // always equal the exact sum of the rows shown - see round2 note above.
         payroll.totalAllowances = sumAmounts(payroll.allowances);
         payroll.totalDeductions = sumAmounts(payroll.deductions);
-        payroll.netSalary = round2(round2(payroll.basicSalary) + payroll.totalAllowances - payroll.totalDeductions);
+        payroll.netSalary = roundNet(round2(payroll.basicSalary) + payroll.totalAllowances - payroll.totalDeductions);
 
         await payroll.save();
 
@@ -1741,7 +1748,7 @@ export const removePayrollItem = async (req, res) => {
         // removed amount from a raw-float running total) - see round2 note above.
         payroll.totalAllowances = sumAmounts(payroll.allowances);
         payroll.totalDeductions = sumAmounts(payroll.deductions);
-        payroll.netSalary = round2(round2(payroll.basicSalary) + payroll.totalAllowances - payroll.totalDeductions);
+        payroll.netSalary = roundNet(round2(payroll.basicSalary) + payroll.totalAllowances - payroll.totalDeductions);
         await payroll.save();
 
         // AUDIT LOG
@@ -2949,6 +2956,20 @@ const buildPayslipRows = (payroll) => {
 
     const totalEarnings = round2(basic + (payroll.totalAllowances || 0) + accommodation + vehicle);
     const totalDeductions = round2((payroll.totalDeductions || 0) + accommodation + vehicle);
+    // Net is rounded to a whole dirham, so Earnings - Deductions can differ from it by
+    // a few fils. Show that difference as its own row (earnings when rounded up,
+    // deductions when rounded down) so both columns still add up to the printed net.
+    // Only rounding-sized gaps (< 1) qualify, so older records are never altered.
+    const storedNet = Number(payroll.netSalary);
+    const roundingAdj = Number.isFinite(storedNet) ? round2(storedNet - (totalEarnings - totalDeductions)) : 0;
+    if (roundingAdj > 0 && roundingAdj < 1) {
+        earnings.push({ name: "Rounding Adjustment", amount: roundingAdj });
+        return { earnings, deductions, totalEarnings: round2(totalEarnings + roundingAdj), totalDeductions };
+    }
+    if (roundingAdj < 0 && roundingAdj > -1) {
+        deductions.push({ name: "Rounding Adjustment", amount: -roundingAdj });
+        return { earnings, deductions, totalEarnings, totalDeductions: round2(totalDeductions - roundingAdj) };
+    }
     return { earnings, deductions, totalEarnings, totalDeductions };
 };
 
