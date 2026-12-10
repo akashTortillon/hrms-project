@@ -43,11 +43,13 @@ const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 // of the printed rows.
 const sumAmounts = (items = []) => round2((items || []).reduce((s, i) => s + round2(Number(i?.amount || 0)), 0));
 
-// Net salary payable is a whole-dirham figure: the nearest whole number of the exact
-// 2dp net (3766.67 -> 3767). Applied everywhere netSalary is written, so the payslip,
-// payroll tables/exports and the bank SIF file all carry the same rounded amount. Line
-// items and totals stay at 2dp; the payslip shows the difference as a "Rounding
-// Adjustment" row (see buildPayslipRows).
+// Whole-dirham rounding (nearest whole number of the exact 2dp value: 96.67 -> 97,
+// 3766.67 -> 3767). Used for the auto deductions worked out from the daily rate
+// (absent / unpaid days, sick-leave half pay, late penalties) so payslip rows and totals
+// are whole, and for netSalary wherever it is written, so the payslip, payroll
+// tables/exports and the bank SIF file all carry the same amount. If a line still has
+// fils (a manual entry, a loan instalment), the payslip shows the difference as a
+// "Rounding Adjustment" row (see buildPayslipRows).
 const roundNet = (n) => Math.round(round2(n));
 
 // True only if an active PAYROLL_RULE Master resolves to an automatic ABSENT_DAYS
@@ -1080,7 +1082,7 @@ export const generatePayroll = async (req, res) => {
                 const halfPayDeduction = stats.halfPaidLeaves * (absenceDailySalary / 2);
                 deductionList.push({
                     name: "Sick Leave Half Pay Adjustment",
-                    amount: parseFloat(halfPayDeduction.toFixed(2)),
+                    amount: roundNet(halfPayDeduction),
                     type: "AUTO",
                     meta: `${stats.halfPaidLeaves} day(s) at half pay`
                 });
@@ -1202,7 +1204,7 @@ export const generatePayroll = async (req, res) => {
                 if (penaltyAmount > 0) {
                     deductionList.push({
                         name: "Late Penalty (Shift Policy)",
-                        amount: parseFloat(penaltyAmount.toFixed(2)),
+                        amount: roundNet(penaltyAmount),
                         type: "AUTO",
                         meta: penaltyDescParts.join(', ')
                     });
@@ -1331,10 +1333,12 @@ export const generatePayroll = async (req, res) => {
                 }
 
                 // --- ADD TO LIST ---
+                // Deductions worked out from the daily rate (absent / unpaid days, late rules)
+                // are whole dirhams (96.67 -> 97) so payslip rows, totals and net are all whole.
                 if (amount > 0) {
                     const entry = {
                         name: rule.name,
-                        amount: parseFloat(amount.toFixed(2)),
+                        amount: meta.category === "DEDUCTION" ? roundNet(amount) : round2(amount),
                         type: "AUTO",
                         meta: description
                     };
