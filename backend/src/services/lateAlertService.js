@@ -61,6 +61,10 @@ const DEFAULT_TEMPLATE = [
   "HR Team"
 ].join("\n");
 
+// Which gateway sends the message. Anything other than "gowa" keeps the original OpenWA behaviour.
+export const getWhatsAppProvider = () =>
+  String(process.env.WHATSAPP_PROVIDER || "openwa").trim().toLowerCase() === "gowa" ? "gowa" : "openwa";
+
 export const isLateAlertEnabled = () => {
   if (process.env.WHATSAPP_LATE_ALERTS_ENABLED !== "true") return false;
   if (getWhatsAppProvider() === "gowa") return !!process.env.GOWA_API_URL;
