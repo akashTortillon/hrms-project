@@ -27,12 +27,39 @@ import Attendance from "../models/attendanceModel.js";
 const REQUEST_TIMEOUT_MS = 15000;
 const MAX_ATTEMPTS = 3;
 
-const DEFAULT_TEMPLATE =
-  "Dear {name}, your attendance is recorded {minutes} {minutesWord} after your scheduled reporting time. Please ensure punctuality.\n\nThank you for your cooperation.";
-
-// Which gateway sends the message. Anything other than "gowa" keeps the original OpenWA behaviour.
-export const getWhatsAppProvider = () =>
-  String(process.env.WHATSAPP_PROVIDER || "openwa").trim().toLowerCase() === "gowa" ? "gowa" : "openwa";
+// English, Hindi and Malayalam in one message. {minutesWord} is "minute"/"minutes" (English only);
+// the Hindi and Malayalam words do not change with the number.
+const DEFAULT_TEMPLATE = [
+  "Dear {name},",
+  "",
+  "Hope you're doing well!",
+  "Your attendance is recorded {minutes} {minutesWord} after your scheduled reporting time. Please ensure punctuality.",
+  "",
+  "Thank you for your cooperation.",
+  "HR Team.",
+  "",
+  "",
+  "प्रिय {name},",
+  "",
+  "आशा है आप ठीक होंगे!",
+  "",
+  "आपकी उपस्थिति निर्धारित रिपोर्टिंग समय से {minutes} मिनट देर से दर्ज की गई है। कृपया भविष्य में समय पर आने का ध्यान रखें।",
+  "",
+  "आपके सहयोग के लिए धन्यवाद।",
+  "",
+  "HR Team",
+  "",
+  "",
+  "പ്രിയ {name},",
+  "",
+  "സുഖമായിരിക്കുന്നുവെന്ന് വിശ്വസിക്കുന്നു!",
+  "",
+  "നിങ്ങളുടെ ഹാജർ നിശ്ചയിച്ച റിപ്പോർട്ടിംഗ് സമയത്തേക്കാൾ {minutes} മിനിറ്റ് വൈകിയാണ് രേഖപ്പെടുത്തിയിരിക്കുന്നത്. ദയവായി ഭാവിയിൽ കൃത്യസമയത്ത് ജോലിക്ക് എത്താൻ ശ്രദ്ധിക്കുക.",
+  "",
+  "നിങ്ങളുടെ സഹകരണത്തിന് നന്ദി.",
+  "",
+  "HR Team"
+].join("\n");
 
 export const isLateAlertEnabled = () => {
   if (process.env.WHATSAPP_LATE_ALERTS_ENABLED !== "true") return false;
