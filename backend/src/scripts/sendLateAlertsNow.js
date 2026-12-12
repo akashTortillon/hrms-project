@@ -3,7 +3,7 @@
  *
  * The live alert only messages check-ins from the last WHATSAPP_LATE_MAX_AGE_MINUTES. When the
  * alert was switched on late, staff already marked Late that day never got a message. This sends
- * it to them once, for rows that have no lateNotice yet (never a second message to anyone).
+ * it to them once, for rows that have no lateNotice yet, or whose earlier try FAILED (max 3 tries). Never a second message to anyone already SENT.
  *
  *   node src/scripts/sendLateAlertsNow.js --date=2026-12-12            preview only, sends nothing
  *   node src/scripts/sendLateAlertsNow.js --date=2026-12-12 --send     really sends
@@ -44,10 +44,13 @@ try {
     date: DATE,
     status: "Late",
     checkIn: { $nin: [null, ""] },
-    "lateNotice.status": { $exists: false }
+    $or: [
+      { "lateNotice.status": { $exists: false } },
+      { "lateNotice.status": "FAILED", "lateNotice.attempts": { $lt: 3 } }
+    ]
   }).populate("employee");
 
-  console.log(`${DATE}: ${rows.length} late row(s) without a message yet. Mode: ${SEND ? "SEND" : "PREVIEW (add --send to send)"}\n`);
+  console.log(`${DATE}: ${rows.length} late row(s) without a delivered message. Mode: ${SEND ? "SEND" : "PREVIEW (add --send to send)"}\n`);
 
   const rulesCache = new Map();
   let sent = 0;
