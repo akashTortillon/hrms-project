@@ -184,6 +184,9 @@ export default function EmployeeDetail() {
 
     // Loan State
     const [loans, setLoans] = useState([]);
+    // Loans tab sections (Company Loans / Salary Advances): true = collapsed, false = open. Unset keys
+    // follow the default - open while the group has an unpaid item, collapsed when everything is paid off.
+    const [loanGroupCollapsed, setLoanGroupCollapsed] = useState({});
     const [confirmingProbation, setConfirmingProbation] = useState(false);
     const [showSkipLoanModal, setShowSkipLoanModal] = useState(false);
 
@@ -438,6 +441,22 @@ export default function EmployeeDetail() {
             console.error("Loans fetch error:", e);
         }
     };
+
+    const getLoanOutstanding = (loan) => {
+        const total = Number(loan.details?.totalRepaymentAmount || loan.details?.amount) || 0;
+        const paid = (loan.payrollDeductions || []).reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0)
+            + (loan.details?.extraPayments || []).reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+        return Math.max(total - paid, 0);
+    };
+
+    const loanGroups = [
+        { key: 'loan', title: 'Company Loans', items: loans.filter((l) => (l.details?.subType || l.subType) === 'loan') },
+        { key: 'advance', title: 'Salary Advances', items: loans.filter((l) => (l.details?.subType || l.subType) !== 'loan') }
+    ].filter((g) => g.items.length > 0).map((g) => ({
+        ...g,
+        outstanding: g.items.reduce((sum, l) => sum + getLoanOutstanding(l), 0),
+        hasUnpaid: g.items.some((l) => !l.isFullyPaid)
+    }));
 
     const fetchGratuity = async () => {
         if (!effectiveId) return;
@@ -1849,8 +1868,32 @@ export default function EmployeeDetail() {
                             )}
                         </div>
 
-                        <div className="loans-list" style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-                            {loans.map((loan) => (
+                        <div className="loans-list" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                            {loanGroups.map((group) => {
+                                const collapsed = group.key in loanGroupCollapsed ? loanGroupCollapsed[group.key] : !group.hasUnpaid;
+                                return (
+                                <div key={group.key}>
+                                    <button
+                                        type="button"
+                                        onClick={() => setLoanGroupCollapsed((prev) => ({ ...prev, [group.key]: !collapsed }))}
+                                        style={{
+                                            width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                                            background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: '8px',
+                                            padding: '12px 16px', cursor: 'pointer', marginBottom: collapsed ? 0 : '12px'
+                                        }}
+                                    >
+                                        <span style={{ display: 'flex', alignItems: 'center', gap: '10px', fontWeight: '600', color: '#111827', fontSize: '15px' }}>
+                                            <span style={{ display: 'inline-block', transition: 'transform 0.15s', transform: collapsed ? 'rotate(-90deg)' : 'rotate(0deg)', color: '#6b7280' }}>▾</span>
+                                            {group.title}
+                                            <span style={{ fontSize: '12px', fontWeight: '500', color: '#6b7280', background: '#e5e7eb', borderRadius: '999px', padding: '2px 8px' }}>{group.items.length}</span>
+                                        </span>
+                                        <span style={{ fontSize: '13px', color: '#6b7280' }}>
+                                            Outstanding: <strong style={{ color: '#111827' }}>{group.outstanding.toFixed(2)} AED</strong>
+                                        </span>
+                                    </button>
+                                    {!collapsed && (
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
+                                    {group.items.map((loan) => (
                                 <div key={loan._id} style={{
                                     background: 'white', border: '1px solid #e5e7eb', borderRadius: '8px', padding: '20px',
                                 }}>
@@ -2127,6 +2170,11 @@ export default function EmployeeDetail() {
                                     })()}
                                 </div>
                             ))}
+                                    </div>
+                                    )}
+                                </div>
+                                );
+                            })}
                             {loans.length === 0 && (
                                 <div style={{ textAlign: 'center', padding: '30px', color: '#6b7280', background: '#f9fafb', borderRadius: '8px' }}>
                                     No active loans or salary advances.
