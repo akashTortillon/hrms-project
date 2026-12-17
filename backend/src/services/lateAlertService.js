@@ -27,13 +27,14 @@ import Attendance from "../models/attendanceModel.js";
 const REQUEST_TIMEOUT_MS = 15000;
 const MAX_ATTEMPTS = 3;
 
-// English, Hindi and Malayalam in one message. {minutesWord} is "minute"/"minutes" (English only);
-// the Hindi and Malayalam words do not change with the number.
+// English, Hindi and Malayalam in one message. {durationEn}/{durationHi}/{durationMl} are the late time
+// written as hours + minutes ("1 hour 45 minutes") in each language. {minutes} and {minutesWord} still
+// work for a custom WHATSAPP_LATE_TEMPLATE.
 const DEFAULT_TEMPLATE = [
   "Dear {name},",
   "",
   "Hope you're doing well!",
-  "Your attendance is recorded {minutes} {minutesWord} after your scheduled reporting time. Please ensure punctuality.",
+  "Your attendance is recorded {durationEn} after your scheduled reporting time. Please ensure punctuality.",
   "",
   "Thank you for your cooperation.",
   "HR Team.",
@@ -43,7 +44,7 @@ const DEFAULT_TEMPLATE = [
   "",
   "आशा है आप ठीक होंगे!",
   "",
-  "आपकी उपस्थिति निर्धारित रिपोर्टिंग समय से {minutes} मिनट देर से दर्ज की गई है। कृपया भविष्य में समय पर आने का ध्यान रखें।",
+  "आपकी उपस्थिति निर्धारित रिपोर्टिंग समय से {durationHi} देर से दर्ज की गई है। कृपया भविष्य में समय पर आने का ध्यान रखें।",
   "",
   "आपके सहयोग के लिए धन्यवाद।",
   "",
@@ -54,7 +55,7 @@ const DEFAULT_TEMPLATE = [
   "",
   "സുഖമായിരിക്കുന്നുവെന്ന് വിശ്വസിക്കുന്നു!",
   "",
-  "നിങ്ങളുടെ ഹാജർ നിശ്ചയിച്ച റിപ്പോർട്ടിംഗ് സമയത്തേക്കാൾ {minutes} മിനിറ്റ് വൈകിയാണ് രേഖപ്പെടുത്തിയിരിക്കുന്നത്. ദയവായി ഭാവിയിൽ കൃത്യസമയത്ത് ജോലിക്ക് എത്താൻ ശ്രദ്ധിക്കുക.",
+  "നിങ്ങളുടെ ഹാജർ നിശ്ചയിച്ച റിപ്പോർട്ടിംഗ് സമയത്തേക്കാൾ {durationMl} വൈകിയാണ് രേഖപ്പെടുത്തിയിരിക്കുന്നത്. ദയവായി ഭാവിയിൽ കൃത്യസമയത്ത് ജോലിക്ക് എത്താൻ ശ്രദ്ധിക്കുക.",
   "",
   "നിങ്ങളുടെ സഹകരണത്തിന് നന്ദി.",
   "",
@@ -83,9 +84,31 @@ export const normalizeWhatsAppNumber = (phone, defaultCountryCode = process.env.
   return digits.length >= 10 && digits.length <= 15 ? digits : null;
 };
 
+// Late time as "45 minutes" / "1 hour 45 minutes" / "2 hours" in each language. Under an hour stays
+// in minutes. Hindi and Malayalam words do not change with the number.
+const DURATION_WORDS = {
+  en: { hour: ["hour", "hours"], minute: ["minute", "minutes"] },
+  hi: { hour: ["घंटा", "घंटे"], minute: ["मिनट", "मिनट"] },
+  ml: { hour: ["മണിക്കൂർ", "മണിക്കൂർ"], minute: ["മിനിറ്റ്", "മിനിറ്റ്"] }
+};
+
+export const formatLateDuration = (totalMinutes, lang = "en") => {
+  const words = DURATION_WORDS[lang] || DURATION_WORDS.en;
+  const total = Math.max(0, Math.round(Number(totalMinutes) || 0));
+  const hours = Math.floor(total / 60);
+  const mins = total % 60;
+  const part = (n, pair) => `${n} ${pair[n === 1 ? 0 : 1]}`;
+  if (hours === 0) return part(mins, words.minute);
+  if (mins === 0) return part(hours, words.hour);
+  return `${part(hours, words.hour)} ${part(mins, words.minute)}`;
+};
+
 export const buildLateMessage = (name, minutes, template = process.env.WHATSAPP_LATE_TEMPLATE || DEFAULT_TEMPLATE) =>
   template
     .replace(/\{name\}/g, (name || "Employee").trim())
+    .replace(/\{durationEn\}/g, formatLateDuration(minutes, "en"))
+    .replace(/\{durationHi\}/g, formatLateDuration(minutes, "hi"))
+    .replace(/\{durationMl\}/g, formatLateDuration(minutes, "ml"))
     .replace(/\{minutes\}/g, String(minutes))
     .replace(/\{minutesWord\}/g, minutes === 1 ? "minute" : "minutes");
 
