@@ -1059,15 +1059,19 @@ export const getEmployeeAttendanceStats = async (req, res) => {
     const employee = await Employee.findById(employeeId);
     if (!employee) return res.status(404).json({ message: "Employee not found" });
 
-    // Start Date: Join Date or Created At or Today fallback
+    // Profile tab shows the CURRENT calendar year only (1 Jan, or the join date if later) - counting
+    // from the join date piled up years of implicit absences (e.g. 1,787 absent days).
     const startDate = new Date(employee.joinDate || employee.createdAt || new Date());
     startDate.setHours(0, 0, 0, 0);
+    const yearStart = new Date(new Date().getFullYear(), 0, 1);
+    if (startDate < yearStart) startDate.setTime(yearStart.getTime());
 
     const today = new Date();
     today.setHours(23, 59, 59, 999);
 
     // Fetch ALL records for the employee
-    const records = await Attendance.find({ employee: employeeId });
+    const fromStr = `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, "0")}-${String(startDate.getDate()).padStart(2, "0")}`;
+    const records = await Attendance.find({ employee: employeeId, date: { $gte: fromStr } });
 
     const holidaySet = await getHolidaysSet();
     const statsSettings = await SystemSettings.findOne().select("defaultWorkingDayType defaultWeekOffDays");
@@ -1132,7 +1136,8 @@ export const getEmployeeAttendanceStats = async (req, res) => {
       absent,
       leave,
       late,
-      total: present + absent + leave + late
+      total: present + absent + leave + late,
+      year: new Date().getFullYear()
     });
 
   } catch (error) {

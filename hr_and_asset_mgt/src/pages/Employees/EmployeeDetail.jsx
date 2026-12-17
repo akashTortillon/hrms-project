@@ -1452,6 +1452,9 @@ export default function EmployeeDetail() {
 
                 {activeTab === "Attendance" && (
                     <>
+                        <div style={{ fontSize: '13px', color: '#6b7280', marginBottom: '10px' }}>
+                            Attendance summary for {attendanceStats.year || new Date().getFullYear()}
+                        </div>
                         <div className="attendance-summary" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '15px', marginBottom: '30px' }}>
                             <div style={{ background: '#f0fdf4', border: '1px solid #dcfce7', borderRadius: '8px', padding: '15px', textAlign: 'center' }}>
                                 <div style={{ color: '#166534', fontSize: '14px', fontWeight: '500' }}>Present</div>
