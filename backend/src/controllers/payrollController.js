@@ -3156,14 +3156,17 @@ const drawKayzanPayslip = (doc, d) => {
     const stripH = Math.max(28, wordsH + 16);
 
     const headH = 26;
-    const attHeadH = compact ? 19 : 23;
-    const attBodyH = compact ? 54 : 66;
+    // Kayzan/Rizan slips no longer print the Attendance Summary block (client request); the Leptis
+    // letterhead slip keeps it.
+    const showAttendance = letterhead;
+    const attHeadH = showAttendance ? (compact ? 19 : 23) : 0;
+    const attBodyH = showAttendance ? (compact ? 54 : 66) : 0;
     const netH = compact ? 58 : 70;
     const sigGap = compact ? 40 : 74;
     const startY = letterhead ? 100 : 34;
     const maxY = letterhead ? 744 : 806;
     const fixedH = (letterhead ? 62 : 72) + 8 + (d.companyName ? 14 : 0) + fieldsH + 4 + gap
-        + attHeadH + attBodyH + gap + (headH * 2 + 2) + gap + 2 + netH + gap + stripH + sigGap + 20;
+        + attHeadH + attBodyH + (showAttendance ? gap : 0) + (headH * 2 + 2) + gap + 2 + netH + gap + stripH + sigGap + 20;
     let rowH = 15;
     for (const candidate of (compact ? [21, 19, 17, 15] : [27, 24, 21, 19, 17, 15])) {
         rowH = candidate;
@@ -3236,7 +3239,8 @@ const drawKayzanPayslip = (doc, d) => {
     hRule(y);
     y += gap;
 
-    // ---- Attendance summary
+    // ---- Attendance summary (letterhead slips only)
+    if (showAttendance) {
     doc.font("Helvetica-Bold").fontSize(compact ? 13 : 15).fillColor(INK).text("Attendance Summary", L + 2, y, { lineBreak: false });
     y += attHeadH;
     hRule(y);
@@ -3257,6 +3261,7 @@ const drawKayzanPayslip = (doc, d) => {
     y += attBodyH;
     hRule(y);
     y += gap;
+    }
 
     // ---- Earnings | Deductions
     const colGap = 12;
