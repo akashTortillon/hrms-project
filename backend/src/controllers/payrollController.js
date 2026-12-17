@@ -1068,6 +1068,10 @@ export const generatePayroll = async (req, res) => {
             // card and the gratuity calc. Fall back to visaBase only for legacy records
             // with no basicSalary set.
             const basicSalary = effectiveSalary.basicSalary || effectiveSalary.visaBase;
+            // HRA / fixed allowance as of the pay period too - the live fields reflect later appraisals
+            // and edits (a Nov payslip must not carry a Dec 1 appraisal's split).
+            const hraAsOf = Number(effectiveSalary.hra) || 0;
+            const allowanceAsOf = Number(effectiveSalary.allowance) || 0;
 
             const allowanceList = [];
             const deductionList = [];
@@ -1097,7 +1101,7 @@ export const generatePayroll = async (req, res) => {
             // accommodation/vehicle) / 30 - not basic / 30, which under-deducted anyone whose
             // pay is split into basic + allowance (e.g. 27 absent days on 1,400 basic +
             // 1,400 allowance deducted 1,260 instead of 2,520).
-            const grossFixedSalary = basicSalary + (Number(emp.hra) || 0) + (Number(emp.allowance) || 0);
+            const grossFixedSalary = basicSalary + hraAsOf + allowanceAsOf;
             const absenceDailySalary = grossFixedSalary / 30;
 
             // Determine Employee's Standard Hourly Rate based on THEIR assigned shift
@@ -1133,8 +1137,8 @@ export const generatePayroll = async (req, res) => {
             // figure. Paying them out here as cash allowances contradicted that
             // convention (and the client's own expectation) - removed.
             const fixedAllowances = [
-                { name: "Housing Rent Allowance (HRA)", value: emp.hra, category: "FIXED_HRA" },
-                { name: "Other Allowance", value: emp.allowance, category: "FIXED_OTHER" }
+                { name: "Housing Rent Allowance (HRA)", value: hraAsOf, category: "FIXED_HRA" },
+                { name: "Other Allowance", value: allowanceAsOf, category: "FIXED_OTHER" }
             ];
 
             fixedAllowances.forEach(fa => {
@@ -2475,8 +2479,13 @@ const PAYROLL_SHEET_HEADERS = [
 const buildPayrollSheetRows = (validRecords) => validRecords.flatMap((r) => {
     const emp = r.employee || {};
     const basicSalary = round2(r.basicSalary || 0);
-    const allowance = round2(Number(emp.allowance) || 0);
-    const hra = round2(Number(emp.hra) || 0);
+    // From the payroll's own fixed lines (as of its pay period); live fields only for old records without them.
+    const fixedLines = (r.allowances || []).filter((a) => a?.category === "FIXED_HRA" || a?.category === "FIXED_OTHER");
+    const sumFixed = (category, live) => fixedLines.length
+        ? round2(fixedLines.filter((a) => a.category === category).reduce((t, a) => t + (Number(a.amount) || 0), 0))
+        : round2(Number(live) || 0);
+    const allowance = sumFixed("FIXED_OTHER", emp.allowance);
+    const hra = sumFixed("FIXED_HRA", emp.hra);
     const totalAllowances = round2(r.totalAllowances || 0);
     const salary = round2(basicSalary + totalAllowances);
     const additions = toSheetLines(r.allowances || [], { exclude: FIXED_ALLOWANCE_NAMES });
