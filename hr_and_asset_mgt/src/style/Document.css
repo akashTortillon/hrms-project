@@ -170,7 +170,13 @@
   color: #d97706;
 }
 
+/* Keep in step with utils/expiryStatusStyle.js */
 .status-critical {
+  background: #fff1e6;
+  color: #ea580c;
+}
+
+.status-expired {
   background: #fef2f2;
   color: #dc2626;
 }
@@ -383,6 +389,11 @@
 }
 
 .grid-status-critical {
+  background: #fff1e6;
+  color: #ea580c;
+}
+
+.grid-status-expired {
   background: #fef2f2;
   color: #dc2626;
 }

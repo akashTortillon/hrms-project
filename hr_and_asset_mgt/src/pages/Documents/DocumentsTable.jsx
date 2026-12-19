@@ -1,12 +1,14 @@
 import DataTable from "../../components/reusable/DataTable.jsx";
 import "../../style/Document.css";
 import SvgIcon from "../../components/svgIcon/svgView.jsx";
+import { getExpiryStatusColors, formatDaysLeft } from "../../utils/expiryStatusStyle.js";
 
 const StatusBadge = ({ status }) => {
   const map = {
     Valid: "status-valid",
     "Expiring Soon": "status-warning",
     Critical: "status-critical",
+    Expired: "status-expired",
   };
 
   return (
@@ -82,9 +84,9 @@ const DocumentsTable = ({ documents = [], onDelete }) => {
           <div className="primary">{row.expiryDate}</div>
           {row.daysLeft !== undefined && row.daysLeft !== null && (
             <div className="secondary" style={{
-              color: row.daysLeft < 0 ? 'var(--destructive)' : row.daysLeft <= 30 ? 'var(--warning-dark)' : 'inherit'
+              color: row.status === 'Valid' ? 'inherit' : getExpiryStatusColors(row.status).color
             }}>
-              {row.daysLeft} days left
+              {formatDaysLeft(row.daysLeft)}
             </div>
           )}
         </>

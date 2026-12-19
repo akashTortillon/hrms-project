@@ -6,6 +6,7 @@ const StatusBadge = ({ status }) => {
     Valid: "grid-status-valid",
     "Expiring Soon": "grid-status-warning",
     Critical: "grid-status-critical",
+    Expired: "grid-status-expired",
   };
 
   return (
