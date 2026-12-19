@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import Pagination from "../../components/reusable/Pagination.jsx";
+import { getExpiryStatusColors } from "../../utils/expiryStatusStyle.js";
 import "../../style/EmployeeDetail.css";
 
 // Icons (using bootstrap-icons or valid imports, assuming generic svgs or library usage in project)
@@ -159,6 +160,7 @@ export default function EmployeeDetail() {
     // Documents tab: filter + paginate the active document rows (each row's version
     // history stays nested inside it, never flattened into the page).
     const DOC_STATUS_OPTIONS = ["Valid", "Expiring Soon", "Critical", "Expired"];
+    const LOAN_STATUS_OPTIONS = ["All", "Active", "Paid Off"];
     const docTypeOptions = useMemo(
         () => [...new Set(documents.map((d) => d.documentType).filter(Boolean))].sort(),
         [documents]
@@ -187,6 +189,8 @@ export default function EmployeeDetail() {
     // Loans tab sections (Company Loans / Salary Advances): true = collapsed, false = open. Unset keys
     // follow the default - open while the group has an unpaid item, collapsed when everything is paid off.
     const [loanGroupCollapsed, setLoanGroupCollapsed] = useState({});
+    // Loans tab status dropdown: All | Active | Paid Off.
+    const [loanStatusFilter, setLoanStatusFilter] = useState('All');
     const [confirmingProbation, setConfirmingProbation] = useState(false);
     const [showSkipLoanModal, setShowSkipLoanModal] = useState(false);
 
@@ -218,6 +222,16 @@ export default function EmployeeDetail() {
     const [leaveRecords, setLeaveRecords] = useState([]);
     const [leaveSummaryYear, setLeaveSummaryYear] = useState(new Date().getFullYear());
     const [leaveSummaryMonth, setLeaveSummaryMonth] = useState(0); // 0 = whole year
+    // Years that hold an approved leave (from the API), merged below with a rolling
+    // window so next year's booked leave is always reachable.
+    const [leaveSummaryLeaveYears, setLeaveSummaryLeaveYears] = useState([]);
+    const leaveSummaryYearOptions = useMemo(() => {
+        const thisYear = new Date().getFullYear();
+        const years = new Set(leaveSummaryLeaveYears.map(Number).filter(Boolean));
+        for (let y = thisYear + 1; y >= thisYear - 3; y--) years.add(y);
+        years.add(Number(leaveSummaryYear));
+        return [...years].sort((a, b) => b - a);
+    }, [leaveSummaryLeaveYears, leaveSummaryYear]);
 
     // Fetch Employee Data
     const fetchEmployee = async () => {
@@ -449,9 +463,20 @@ export default function EmployeeDetail() {
         return Math.max(total - paid, 0);
     };
 
+    // Same three states the loan card badge shows: Paid Off, Active (approved, still owing),
+    // Pending (awaiting approval). "All" includes pending ones.
+    const getLoanStatus = (loan) => {
+        if (loan.isFullyPaid) return 'Paid Off';
+        if (['APPROVED', 'COMPLETED'].includes(loan.status)) return 'Active';
+        return 'Pending';
+    };
+    const filteredLoans = loanStatusFilter === 'All'
+        ? loans
+        : loans.filter((l) => getLoanStatus(l) === loanStatusFilter);
+
     const loanGroups = [
-        { key: 'loan', title: 'Company Loans', items: loans.filter((l) => (l.details?.subType || l.subType) === 'loan') },
-        { key: 'advance', title: 'Salary Advances', items: loans.filter((l) => (l.details?.subType || l.subType) !== 'loan') }
+        { key: 'loan', title: 'Company Loans', items: filteredLoans.filter((l) => (l.details?.subType || l.subType) === 'loan') },
+        { key: 'advance', title: 'Salary Advances', items: filteredLoans.filter((l) => (l.details?.subType || l.subType) !== 'loan') }
     ].filter((g) => g.items.length > 0).map((g) => ({
         ...g,
         outstanding: g.items.reduce((sum, l) => sum + getLoanOutstanding(l), 0),
@@ -482,6 +507,7 @@ export default function EmployeeDetail() {
             const res = await getLeaveSummary(params);
             setLeaveSummary(res.data || []);
             setLeaveRecords(res.records || []);
+            setLeaveSummaryLeaveYears(Array.isArray(res.availableYears) ? res.availableYears : []);
             setLeaveSummaryTotals(res.totals || {
                 sick: 0,
                 casual: 0,
@@ -1332,8 +1358,7 @@ export default function EmployeeDetail() {
                                                 </div>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
                                                     <span style={{
-                                                        background: doc.status === 'Valid' ? '#dcfce7' : (doc.status === 'Expired' ? '#fee2e2' : '#fef3c7'),
-                                                        color: doc.status === 'Valid' ? '#166534' : (doc.status === 'Expired' ? '#991b1b' : '#92400e'),
+                                                        ...getExpiryStatusColors(doc.status),
                                                         padding: '4px 12px', borderRadius: '9999px', fontSize: '12px', fontWeight: '500'
                                                     }}>
                                                         {doc.status}
@@ -1858,6 +1883,19 @@ export default function EmployeeDetail() {
                     <>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
                             <h3 style={{ margin: 0, fontSize: '18px', color: '#1f2937' }}>Loans & Advances</h3>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                            <select
+                                value={loanStatusFilter}
+                                onChange={(e) => setLoanStatusFilter(e.target.value)}
+                                aria-label="Filter loans by status"
+                                style={{ padding: '7px 14px', borderRadius: '8px', border: '1px solid #d1d5db', fontSize: '14px', background: 'white', cursor: 'pointer' }}
+                            >
+                                {LOAN_STATUS_OPTIONS.map((opt) => (
+                                    <option key={opt} value={opt}>
+                                        {opt === 'All' ? `All (${loans.length})` : `${opt} (${loans.filter((l) => getLoanStatus(l) === opt).length})`}
+                                    </option>
+                                ))}
+                            </select>
                             {canManageRepayments && (
                                 <button
                                     onClick={() => setShowAddExistingLoanModal(true)}
@@ -1866,11 +1904,16 @@ export default function EmployeeDetail() {
                                     + Add Existing Loan
                                 </button>
                             )}
+                            </div>
                         </div>
 
                         <div className="loans-list" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
                             {loanGroups.map((group) => {
-                                const collapsed = group.key in loanGroupCollapsed ? loanGroupCollapsed[group.key] : !group.hasUnpaid;
+                                // With a status picked, open the sections by default - otherwise the
+                                // Paid Off view would land with every all-paid section collapsed.
+                                const collapsed = group.key in loanGroupCollapsed
+                                    ? loanGroupCollapsed[group.key]
+                                    : (loanStatusFilter === 'All' ? !group.hasUnpaid : false);
                                 return (
                                 <div key={group.key}>
                                     <button
@@ -2175,9 +2218,13 @@ export default function EmployeeDetail() {
                                 </div>
                                 );
                             })}
-                            {loans.length === 0 && (
+                            {loans.length === 0 ? (
                                 <div style={{ textAlign: 'center', padding: '30px', color: '#6b7280', background: '#f9fafb', borderRadius: '8px' }}>
                                     No active loans or salary advances.
+                                </div>
+                            ) : filteredLoans.length === 0 && (
+                                <div style={{ textAlign: 'center', padding: '30px', color: '#6b7280', background: '#f9fafb', borderRadius: '8px' }}>
+                                    {loanStatusFilter === 'Paid Off' ? 'No paid-off loans or salary advances.' : 'No active loans or salary advances.'}
                                 </div>
                             )}
                         </div>
@@ -2205,7 +2252,7 @@ export default function EmployeeDetail() {
                                     onChange={(e) => setLeaveSummaryYear(Number(e.target.value))}
                                     style={{ padding: '7px 14px', borderRadius: '8px', border: '1px solid #d1d5db', fontSize: '14px', background: 'white', cursor: 'pointer' }}
                                 >
-                                    {[2026, 2025, 2024, 2023].map(y => <option key={y} value={y}>{y}</option>)}
+                                    {leaveSummaryYearOptions.map(y => <option key={y} value={y}>{y}</option>)}
                                 </select>
                             </div>
                         </div>
@@ -2275,7 +2322,11 @@ export default function EmployeeDetail() {
                                                     <td style={{ padding: '10px 14px', fontWeight: '600', color: '#1f2937' }}>{rec.leaveType}{rec.isHalfDay ? ' (Half Day)' : ''}</td>
                                                     <td style={{ padding: '10px 14px', color: '#475569' }}>{rec.fromDate ? new Date(rec.fromDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</td>
                                                     <td style={{ padding: '10px 14px', color: '#475569' }}>{rec.toDate ? new Date(rec.toDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</td>
-                                                    <td style={{ padding: '10px 14px', color: '#475569' }}>{round2(rec.numberOfDays)}</td>
+                                                    <td style={{ padding: '10px 14px', color: '#475569' }}>
+                                                        {rec.daysInPeriod !== undefined && round2(rec.daysInPeriod) !== round2(rec.numberOfDays)
+                                                            ? `${round2(rec.daysInPeriod)} of ${round2(rec.numberOfDays)}`
+                                                            : round2(rec.numberOfDays)}
+                                                    </td>
                                                     <td style={{ padding: '10px 14px', color: rec.isPaid ? '#15803d' : '#b91c1c', fontWeight: '600' }}>{rec.isPaid ? 'Paid' : 'Unpaid'}</td>
                                                     <td style={{ padding: '10px 14px', color: '#64748b' }}>{rec.reason || '—'}</td>
                                                 </tr>

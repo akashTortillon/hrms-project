@@ -464,6 +464,66 @@ const addDaysToYMD = (ymd, days) => {
   return d.toISOString().split("T")[0];
 };
 
+// --- Leave Summary period helpers -------------------------------------------------
+// Leave dates are stored as "YYYY-MM-DD" strings (older rows may hold a Date).
+const toLeaveYMD = (value) => {
+  if (!value) return null;
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+};
+
+const ymdToUTC = (ymd) => {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return Date.UTC(y, m - 1, d);
+};
+
+// Inclusive calendar-day count between two YYYY-MM-DD strings.
+const inclusiveCalendarDays = (fromYMD, toYMD) =>
+  Math.round((ymdToUTC(toYMD) - ymdToUTC(fromYMD)) / 86400000) + 1;
+
+// Year (and optional month 1-12) -> { start, end } as YYYY-MM-DD, or null for "no filter".
+const getLeavePeriod = (year, month) => {
+  const y = parseInt(year, 10);
+  if (!y) return null;
+  const m = month ? parseInt(month, 10) : null;
+  if (m && m >= 1 && m <= 12) {
+    const mm = String(m).padStart(2, "0");
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return { start: `${y}-${mm}-01`, end: `${y}-${mm}-${String(lastDay).padStart(2, "0")}` };
+  }
+  return { start: `${y}-01-01`, end: `${y}-12-31` };
+};
+
+// Days of one leave that fall inside the period, or null when the leave is outside it.
+// Fully inside -> the request's own numberOfDays (keeps half days and HR's approved-days
+// override). Partly inside -> calendar days of the overlap, capped at numberOfDays.
+const getLeaveDaysInPeriod = (details, period) => {
+  const fullDays = round2(parseFloat(details.numberOfDays || 1));
+  if (!period) return fullDays;
+
+  const from = toLeaveYMD(details.fromDate || details.startDate);
+  if (!from) return null;
+  const to = toLeaveYMD(details.toDate || details.endDate) || from;
+
+  const overlapStart = from > period.start ? from : period.start;
+  const overlapEnd = to < period.end ? to : period.end;
+  if (overlapStart > overlapEnd) return null;
+
+  if (from >= period.start && to <= period.end) return fullDays;
+  return round2(Math.min(fullDays, inclusiveCalendarDays(overlapStart, overlapEnd)));
+};
+
+// Every calendar year a leave touches.
+const getLeaveYears = (details) => {
+  const from = toLeaveYMD(details.fromDate || details.startDate);
+  if (!from) return [];
+  const to = toLeaveYMD(details.toDate || details.endDate) || from;
+  const years = [];
+  for (let y = Number(from.slice(0, 4)); y <= Number(to.slice(0, 4)); y++) years.push(y);
+  return years;
+};
+
 const parsePayrollCycle = (month, year) => {
   const parsedMonth = Number(month);
   const parsedYear = Number(year);
@@ -3152,26 +3212,31 @@ export const getLeaveSummary = async (req, res) => {
       });
     }
 
+    // COMPLETED is a finished approved leave too - leaving it out under-counted.
     const matchQuery = {
       userId: targetUserId,
       requestType: "LEAVE",
-      status: "APPROVED"
+      status: { $in: ["APPROVED", "COMPLETED"] }
     };
 
     // Filter by year, and optionally by a specific month within that year - by the LEAVE
-    // dates (details.fromDate), not by when the request happened to be submitted.
-    let leavePrefix = null;
-    if (year) {
-      const monthNum = month ? parseInt(month, 10) : null;
-      leavePrefix = (monthNum && monthNum >= 1 && monthNum <= 12)
-        ? `${year}-${String(monthNum).padStart(2, "0")}`
-        : `${year}`;
-    }
+    // dates, not by when the request happened to be submitted. A leave counts in a period
+    // when its [from, to] range overlaps it, so a leave crossing a year or month boundary
+    // (e.g. 30 Dec - 2 Jan) shows in both periods with only its own days in each.
+    const period = getLeavePeriod(year, month);
 
     const leaveRequestsAll = await Request.find(matchQuery);
-    const leaveRequests = leavePrefix
-      ? leaveRequestsAll.filter((r) => String(r.details?.fromDate || r.details?.startDate || "").startsWith(leavePrefix))
-      : leaveRequestsAll;
+    const leaveRequests = [];
+    for (const r of leaveRequestsAll) {
+      const days = getLeaveDaysInPeriod(r.details || {}, period);
+      if (days !== null) leaveRequests.push({ request: r, days });
+    }
+
+    // Every year an approved leave touches, so the UI can offer future years too (a leave
+    // booked for next January was unreachable while the year list stopped at this year).
+    const availableYears = [...new Set(leaveRequestsAll.flatMap((r) => getLeaveYears(r.details || {})))]
+      .sort((a, b) => b - a);
+
     const pendingRequests = await Request.countDocuments({
       userId: targetUserId,
       requestType: "LEAVE",
@@ -3182,10 +3247,9 @@ export const getLeaveSummary = async (req, res) => {
     const summary = {};
     let totalDays = 0;
 
-    for (const req of leaveRequests) {
+    for (const { request: req, days } of leaveRequests) {
       const details = req.details || {};
       const leaveType = details.leaveType || details.leaveTypeId || "Other";
-      const days = round2(parseFloat(details.numberOfDays || 1));
 
       if (!summary[leaveType]) {
         summary[leaveType] = { type: leaveType, count: 0, totalDays: 0 };
@@ -3212,8 +3276,9 @@ export const getLeaveSummary = async (req, res) => {
     // reuses the same `leaveRequests` already fetched above for the aggregate,
     // just also returns the per-request detail, newest first.
     const records = leaveRequests
-      .map((r) => ({
+      .map(({ request: r, days }) => ({
         _id: r._id,
+        daysInPeriod: days,
         leaveType: r.details?.leaveType || r.details?.leaveTypeId || "Other",
         fromDate: r.details?.fromDate || null,
         toDate: r.details?.toDate || null,
@@ -3232,7 +3297,8 @@ export const getLeaveSummary = async (req, res) => {
       records,
       totals,
       totalDays,
-      totalRequests: leaveRequests.length
+      totalRequests: leaveRequests.length,
+      availableYears
     });
   } catch (error) {
     console.error("Get leave summary error:", error);
