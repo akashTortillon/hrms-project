@@ -10,7 +10,7 @@ import UploadDocumentModal from "./UploadDocumentModal";
 import UploadEmployeeDocumentModal from "../Employees/UploadEmployeeDocumentModal.jsx";
 import { getDocuments, uploadDocument, deleteDocument, getDocumentStats } from "../../services/documentService";
 import { getMyDocuments, uploadMyDocument } from "../../services/employeeDocumentService";
-import { companyDocumentTypeService, documentTypeService } from "../../services/masterService";
+import { companyDocumentTypeService, documentTypeService, getCompanies } from "../../services/masterService";
 import { toast } from "react-toastify";
 import DeleteConfirmationModal from "../../components/reusable/DeleteConfirmationModal";
 import { useRole } from "../../contexts/RoleContext";
@@ -22,6 +22,8 @@ function Documents() {
   const [view, setView] = useState("list");
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [typeOptions, setTypeOptions] = useState(["All Types"]);
+  // Company filter options ({ _id, name }); a doc's company is derived server-side from its branch location
+  const [companyOptions, setCompanyOptions] = useState([]);
   // Static status options since backend calculates them
   const statusOptions = ["All Status", "Valid", "Expiring Soon", "Critical", "Expired"];
 
@@ -42,12 +44,17 @@ function Documents() {
   const search = searchParams.get("search") || "";
   const type = searchParams.get("type") || "All Types";
   const statusFilter = searchParams.get("status") || "All Status";
+  const company = searchParams.get("company") || "";
 
   // FETCH DATA
   useEffect(() => {
-    fetchStats(); // Fetch initial stats
     fetchMasters();
   }, [role, isManager]); // Re-run if role/manager status changes
+
+  // Stats follow the company filter so the cards match the list
+  useEffect(() => {
+    fetchStats();
+  }, [role, isManager, company]);
 
   const fetchMasters = async () => {
     try {
@@ -62,6 +69,11 @@ function Documents() {
       if (types && types.length > 0) {
         setTypeOptions(["All Types", ...types.map(t => t.name)]);
       }
+
+      if (isManager) {
+        const companies = await getCompanies();
+        setCompanyOptions(Array.isArray(companies) ? companies.filter(c => c.isActive !== false) : []);
+      }
     } catch (err) {
       console.error("Failed to fetch filter options", err);
     }
@@ -71,7 +83,9 @@ function Documents() {
     // Only fetch global stats if manager
     if (!isManager) return;
     try {
-      const data = await getDocumentStats({ scope: "company" });
+      const params = { scope: "company" };
+      if (company) params.company = company;
+      const data = await getDocumentStats(params);
       setStats(data);
     } catch (err) {
       console.error("Stats failed", err);
@@ -84,7 +98,7 @@ function Documents() {
       fetchDocs();
     }, 400); // 400ms debounce
     return () => clearTimeout(timer);
-  }, [search, type, statusFilter, role]);
+  }, [search, type, statusFilter, company, role]);
 
   const fetchDocs = async () => {
     setLoading(true);
@@ -99,6 +113,7 @@ function Documents() {
         if (search) params.search = search;
         if (type !== "All Types") params.type = type;
         if (statusFilter !== "All Status") params.status = statusFilter;
+        if (company) params.company = company;
 
         data = await getDocuments(params);
         formatted = formatCompanyDocs(data);
@@ -196,7 +211,7 @@ function Documents() {
   const updateFilter = (key, value) => {
     setSearchParams(prev => {
       const newParams = new URLSearchParams(prev);
-      if (value && value !== "All Types" && value !== "All Status") {
+      if (value && value !== "All Types" && value !== "All Status" && value !== "All Companies") {
         newParams.set(key, value);
       } else {
         newParams.delete(key);
@@ -267,6 +282,10 @@ function Documents() {
         onTypeChange={(val) => updateFilter("type", val)}
         status={statusFilter}
         onStatusChange={(val) => updateFilter("status", val)}
+        showCompanyFilter={isManager}
+        company={company}
+        onCompanyChange={(val) => updateFilter("company", val)}
+        companyOptions={companyOptions}
         total={documents.length}
         view={view}
         onViewChange={setView}

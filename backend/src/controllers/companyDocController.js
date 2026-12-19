@@ -1,20 +1,42 @@
 import CompanyDocument from "../models/companyDocModel.js";
 import EmployeeDocument from "../models/employeeDocumentModel.js";
 import Employee from "../models/employeeModel.js";
+import Master from "../models/masterModel.js";
+import mongoose from "mongoose";
+import { escapeRegex } from "../utils/stringUtils.js";
 import { deleteStoredFile, getSignedFileUrl, storeUploadedFile } from "../utils/storage.js";
 import { computeExpiryStatus } from "../utils/expiryStatus.js";
+
+// Company documents carry no company field, only `location` (a branch name). A doc's
+// company is derived from its branch: BRANCH masters point at their COMPANY via
+// parentId. Returns a Mongo condition on `location` for the given COMPANY master id,
+// or null when no filter is requested. An invalid or unknown id (or a company with no
+// branches) yields a condition that matches nothing. Docs whose location is not a
+// branch name (e.g. "Main Office") therefore only appear under "All Companies".
+const companyLocationCondition = async (company) => {
+    if (!company || company === "All Companies") return null;
+    if (!mongoose.Types.ObjectId.isValid(company)) return { $in: [] };
+    const branches = await Master.find({ type: "BRANCH", parentId: company }, { name: 1 }).lean();
+    const names = branches.map(b => (b.name || "").trim()).filter(Boolean);
+    if (names.length === 0) return { $in: [] };
+    return { $in: names.map(n => new RegExp(`^\\s*${escapeRegex(n)}\\s*$`, "i")) };
+};
 
 // GET all docs with Filters & Search
 export const getDocs = async (req, res) => {
     try {
-        const { search, type, status } = req.query;
+        const { search, type, status, company } = req.query;
 
         let query = {};
 
         // Search by Name (Case Insensitive)
         if (search) {
-            query.name = { $regex: search, $options: "i" };
+            query.name = { $regex: escapeRegex(search), $options: "i" };
         }
+
+        // Filter by Company (derived from the doc's branch location)
+        const locationCond = await companyLocationCondition(company);
+        if (locationCond) query.location = locationCond;
 
         // Filter by Type
         if (type && type !== "All Types") {
@@ -113,7 +135,8 @@ export const deleteDoc = async (req, res) => {
 // org: Company documents, per-employee uploaded documents (passport/visa/EID scans via
 // EmployeeDocument), and the expiry fields stored directly on Employee
 // (passportExpiry/emiratesIdExpiry/visaExpiry) for employees who never uploaded a scan.
-// Pass ?scope=company (used by the Document Library page) to count Company documents only.
+// Pass ?scope=company (used by the Document Library page) to count Company documents only;
+// with scope=company, ?company=<COMPANY master id> narrows the count the same way getDocs does.
 // Status is recomputed from expiryDate at request time, not read from the stored
 // `status` field, which is only set once at upload time and goes stale.
 export const getDocStats = async (req, res) => {
@@ -128,10 +151,16 @@ export const getDocStats = async (req, res) => {
             else if (status === "Critical") counts.critical++;
         };
 
-        const companyDocs = await CompanyDocument.find({}, { expiryDate: 1 });
+        const isCompanyScope = req.query.scope === "company";
+        const companyDocQuery = {};
+        if (isCompanyScope) {
+            const locationCond = await companyLocationCondition(req.query.company);
+            if (locationCond) companyDocQuery.location = locationCond;
+        }
+        const companyDocs = await CompanyDocument.find(companyDocQuery, { expiryDate: 1 });
         companyDocs.forEach(d => bump(d.expiryDate));
 
-        if (req.query.scope !== "company") {
+        if (!isCompanyScope) {
             const employeeDocs = await EmployeeDocument.find({ isActive: { $ne: false } }, { expiryDate: 1 });
             employeeDocs.forEach(d => bump(d.expiryDate));
 

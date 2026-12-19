@@ -14,7 +14,11 @@ const DocumentsFilter = ({
   view = "list",
   onViewChange,
   typeOptions = ["All Types"],
-  statusOptions = ["All Status"]
+  statusOptions = ["All Status"],
+  showCompanyFilter = false,
+  company = "",
+  onCompanyChange,
+  companyOptions = []
 }) => {
   return (
     <div className="documents-filter">
@@ -72,6 +76,30 @@ const DocumentsFilter = ({
             ))}
           </select>
         </div>
+
+        {/* Company Filter (company documents view only) */}
+        {showCompanyFilter && (
+          <div style={{ width: '100%', maxWidth: '100%' }}>
+            <select
+              value={company}
+              onChange={(e) => onCompanyChange(e.target.value)}
+              style={{
+                width: "100%",
+                padding: "8px 12px",
+                borderRadius: "8px",
+                border: "1px solid #e2e8f0",
+                backgroundColor: "white",
+                fontSize: "14px",
+                height: "40px"
+              }}
+            >
+              <option value="">All Companies</option>
+              {companyOptions.map(c => (
+                <option key={c._id} value={c._id}>{c.name}</option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Bottom Info */}
