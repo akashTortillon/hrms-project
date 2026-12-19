@@ -9,6 +9,10 @@ import { toast } from "react-toastify";
 import SvgIcon from "../../components/svgIcon/svgView";
 import Card from "../../components/reusable/Card";
 import { round2 } from "../../utils/round.js";
+import { getMyWallets } from "../../services/leaveWalletService.js";
+
+// Colour variants cycled across leave-type cards (styles live in the shared Card CSS).
+const LEAVE_CARD_COLORS = ["blue", "green", "orange", "lightblue", "yellow", "red"];
 
 /* ----------------------------------
    ✅ STATUS TEXT HELPER (DYNAMIC)
@@ -29,13 +33,6 @@ const getStatusText = (req) => {
       : "";
     return `Approved by ${financeName} on ${financeDate} and waiting for HR review`;
   }
-
-  // Debug log
-  console.log("getStatusText called for:", req.requestId, {
-    status: req.status,
-    approvedAt: req.approvedAt,
-    approvedBy: req.approvedBy
-  });
 
   if (!req.approvedAt || !req.approvedBy) return null;
 
@@ -67,25 +64,30 @@ export default function EmployeeRequests() {
   const [requestType, setRequestType] = useState("All");
   const [status, setStatus] = useState("All");
 
-  /* ----------------------------------
-     LEAVE CONFIG (Denominators)
-  ---------------------------------- */
-  const LEAVE_LIMITS = {
-    "Annual Leave": 30,
-    "Sick Leave": 15,
-    "Unpaid Leave": null
-  };
+  // Leave wallets (credited / used / balance per leave type) from the leave-wallet API.
+  // null = not loaded or failed, which makes the cards fall back to summing requests.
+  const [wallets, setWallets] = useState(null);
 
   useEffect(() => {
     fetchRequests();
+    fetchWallets();
   }, []);
+
+  const fetchWallets = async () => {
+    try {
+      const response = await getMyWallets();
+      setWallets(response?.success && Array.isArray(response.data) ? response.data : null);
+    } catch (error) {
+      console.error("Failed to fetch leave wallet:", error);
+      setWallets(null);
+    }
+  };
 
   const fetchRequests = async () => {
     try {
       setLoading(true);
       const response = await getMyRequests();
       if (response.success) {
-        console.log("🔍 EMPLOYEE REQUESTS DATA:", response.data);
         setRequests(response.data || []);
       }
     } catch (error) {
@@ -114,31 +116,34 @@ export default function EmployeeRequests() {
   };
 
   /* ----------------------------------
-     LEAVE USAGE CALCULATION
+     LEAVE SUMMARY CARDS
+     One card per leave type from the wallet (used / credited, remaining).
+     Fallback when the wallet is unavailable or empty: sum approved/completed
+     LEAVE requests per leave type (names matched case-insensitively), no limit.
   ---------------------------------- */
-  const leaveUsage = useMemo(() => {
-    const usage = {
-      "Annual Leave": 0,
-      "Sick Leave": 0,
-      "Unpaid Leave": 0
-    };
+  const leaveCards = useMemo(() => {
+    if (wallets && wallets.length > 0) {
+      return wallets.map((w) => ({
+        key: String(w.leaveTypeId || w.leaveTypeName),
+        name: w.leaveTypeName,
+        used: round2(Number(w.usedDays || 0)),
+        total: round2(Number(w.creditedDays || 0)),
+        remaining: round2(Number(w.balanceDays || 0)),
+      }));
+    }
 
+    const byType = new Map();
     requests.forEach((req) => {
-      if (
-        req.requestType === "LEAVE" &&
-        ["APPROVED", "COMPLETED"].includes(req.status)
-      ) {
-        const leaveType = req.details?.leaveType;
-        const days = round2(Number(req.details?.numberOfDays || 0));
-
-        if (usage[leaveType] !== undefined) {
-          usage[leaveType] += days;
-        }
-      }
+      if (req.requestType !== "LEAVE" || !["APPROVED", "COMPLETED"].includes(req.status)) return;
+      const name = (req.details?.leaveType || "").trim();
+      if (!name) return;
+      const key = name.toLowerCase();
+      const entry = byType.get(key) || { key, name, used: 0, total: null, remaining: null };
+      entry.used = round2(entry.used + Number(req.details?.numberOfDays || 0));
+      byType.set(key, entry);
     });
-
-    return usage;
-  }, [requests]);
+    return [...byType.values()];
+  }, [wallets, requests]);
 
   const getProgress = (used, total) => {
     if (!total) return 0;
@@ -347,32 +352,25 @@ export default function EmployeeRequests() {
 
       {/* LEAVE SUMMARY */}
       <div className="leave-cards">
-        {Object.keys(LEAVE_LIMITS).map((leaveType) => {
-          const used = leaveUsage[leaveType] || 0;
-          const total = LEAVE_LIMITS[leaveType];
+        {leaveCards.map((card, index) => {
+          const { used, total, remaining } = card;
           const progress = getProgress(used, total);
-
-          // Mapping for Luxury 2.0 styling
-          const config = {
-            "Annual Leave": { color: "blue", icon: "calendar" },
-            "Sick Leave": { color: "green", icon: "calendar" }, // use healing or similar
-            "Unpaid Leave": { color: "orange", icon: "calendar" },
-          };
-          const { color, icon } = config[leaveType] || { color: "gray", icon: "cube" };
+          const color = LEAVE_CARD_COLORS[index % LEAVE_CARD_COLORS.length];
 
           return (
-            <Card key={leaveType} luxury={true} className={`leave-summary-card vibrant-${color}`}>
+            <Card key={card.key} luxury={true} className={`leave-summary-card vibrant-${color}`}>
               <div className="leave-card-content">
                 <div className="leave-card-main">
                   <div className="leave-card-info">
-                    <span className="leave-title">{leaveType}</span>
+                    <span className="leave-title">{card.name}</span>
                     <span className="leave-count">
                       <strong>{used}</strong>{" "}
                       {total ? `/ ${total} days` : "days taken"}
+                      {remaining !== null && ` • ${remaining} remaining`}
                     </span>
                   </div>
                   <div className="leave-card-icon-wrapper">
-                    <SvgIcon name={icon} size={24} color="#ffffff" />
+                    <SvgIcon name="calendar" size={24} color="#ffffff" />
                   </div>
                 </div>
 
