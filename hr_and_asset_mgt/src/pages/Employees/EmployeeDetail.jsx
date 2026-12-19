@@ -160,7 +160,6 @@ export default function EmployeeDetail() {
     // Documents tab: filter + paginate the active document rows (each row's version
     // history stays nested inside it, never flattened into the page).
     const DOC_STATUS_OPTIONS = ["Valid", "Expiring Soon", "Critical", "Expired"];
-    const LOAN_STATUS_OPTIONS = ["All", "Active", "Paid Off"];
     const docTypeOptions = useMemo(
         () => [...new Set(documents.map((d) => d.documentType).filter(Boolean))].sort(),
         [documents]
@@ -189,8 +188,6 @@ export default function EmployeeDetail() {
     // Loans tab sections (Company Loans / Salary Advances): true = collapsed, false = open. Unset keys
     // follow the default - open while the group has an unpaid item, collapsed when everything is paid off.
     const [loanGroupCollapsed, setLoanGroupCollapsed] = useState({});
-    // Loans tab status dropdown: All | Active | Paid Off.
-    const [loanStatusFilter, setLoanStatusFilter] = useState('All');
     const [confirmingProbation, setConfirmingProbation] = useState(false);
     const [showSkipLoanModal, setShowSkipLoanModal] = useState(false);
 
@@ -463,20 +460,15 @@ export default function EmployeeDetail() {
         return Math.max(total - paid, 0);
     };
 
-    // Same three states the loan card badge shows: Paid Off, Active (approved, still owing),
-    // Pending (awaiting approval). "All" includes pending ones.
-    const getLoanStatus = (loan) => {
-        if (loan.isFullyPaid) return 'Paid Off';
-        if (['APPROVED', 'COMPLETED'].includes(loan.status)) return 'Active';
-        return 'Pending';
-    };
-    const filteredLoans = loanStatusFilter === 'All'
-        ? loans
-        : loans.filter((l) => getLoanStatus(l) === loanStatusFilter);
+    // Fully repaid loans/advances leave the active sections and move to a separate,
+    // collapsed History section (client request). Active sections keep pending ones.
+    const activeLoans = loans.filter((l) => !l.isFullyPaid);
+    const paidOffLoans = loans.filter((l) => l.isFullyPaid);
 
     const loanGroups = [
-        { key: 'loan', title: 'Company Loans', items: filteredLoans.filter((l) => (l.details?.subType || l.subType) === 'loan') },
-        { key: 'advance', title: 'Salary Advances', items: filteredLoans.filter((l) => (l.details?.subType || l.subType) !== 'loan') }
+        { key: 'loan', title: 'Company Loans', items: activeLoans.filter((l) => (l.details?.subType || l.subType) === 'loan') },
+        { key: 'advance', title: 'Salary Advances', items: activeLoans.filter((l) => (l.details?.subType || l.subType) !== 'loan') },
+        { key: 'history', title: 'History (Paid Off)', items: paidOffLoans, isHistory: true }
     ].filter((g) => g.items.length > 0).map((g) => ({
         ...g,
         outstanding: g.items.reduce((sum, l) => sum + getLoanOutstanding(l), 0),
@@ -1884,18 +1876,6 @@ export default function EmployeeDetail() {
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
                             <h3 style={{ margin: 0, fontSize: '18px', color: '#1f2937' }}>Loans & Advances</h3>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                            <select
-                                value={loanStatusFilter}
-                                onChange={(e) => setLoanStatusFilter(e.target.value)}
-                                aria-label="Filter loans by status"
-                                style={{ padding: '7px 14px', borderRadius: '8px', border: '1px solid #d1d5db', fontSize: '14px', background: 'white', cursor: 'pointer' }}
-                            >
-                                {LOAN_STATUS_OPTIONS.map((opt) => (
-                                    <option key={opt} value={opt}>
-                                        {opt === 'All' ? `All (${loans.length})` : `${opt} (${loans.filter((l) => getLoanStatus(l) === opt).length})`}
-                                    </option>
-                                ))}
-                            </select>
                             {canManageRepayments && (
                                 <button
                                     onClick={() => setShowAddExistingLoanModal(true)}
@@ -1909,11 +1889,10 @@ export default function EmployeeDetail() {
 
                         <div className="loans-list" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
                             {loanGroups.map((group) => {
-                                // With a status picked, open the sections by default - otherwise the
-                                // Paid Off view would land with every all-paid section collapsed.
+                                // Active sections start open; the paid-off History section starts collapsed.
                                 const collapsed = group.key in loanGroupCollapsed
                                     ? loanGroupCollapsed[group.key]
-                                    : (loanStatusFilter === 'All' ? !group.hasUnpaid : false);
+                                    : group.isHistory;
                                 return (
                                 <div key={group.key}>
                                     <button
@@ -1927,12 +1906,17 @@ export default function EmployeeDetail() {
                                     >
                                         <span style={{ display: 'flex', alignItems: 'center', gap: '10px', fontWeight: '600', color: '#111827', fontSize: '15px' }}>
                                             <span style={{ display: 'inline-block', transition: 'transform 0.15s', transform: collapsed ? 'rotate(-90deg)' : 'rotate(0deg)', color: '#6b7280' }}>▾</span>
+                                            {group.isHistory && <SvgIcon name="history" size={16} />}
                                             {group.title}
                                             <span style={{ fontSize: '12px', fontWeight: '500', color: '#6b7280', background: '#e5e7eb', borderRadius: '999px', padding: '2px 8px' }}>{group.items.length}</span>
                                         </span>
-                                        <span style={{ fontSize: '13px', color: '#6b7280' }}>
-                                            Outstanding: <strong style={{ color: '#111827' }}>{group.outstanding.toFixed(2)} AED</strong>
-                                        </span>
+                                        {group.isHistory ? (
+                                            <span style={{ fontSize: '13px', color: '#166534' }}>Fully repaid</span>
+                                        ) : (
+                                            <span style={{ fontSize: '13px', color: '#6b7280' }}>
+                                                Outstanding: <strong style={{ color: '#111827' }}>{group.outstanding.toFixed(2)} AED</strong>
+                                            </span>
+                                        )}
                                     </button>
                                     {!collapsed && (
                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
@@ -2222,9 +2206,9 @@ export default function EmployeeDetail() {
                                 <div style={{ textAlign: 'center', padding: '30px', color: '#6b7280', background: '#f9fafb', borderRadius: '8px' }}>
                                     No active loans or salary advances.
                                 </div>
-                            ) : filteredLoans.length === 0 && (
+                            ) : activeLoans.length === 0 && (
                                 <div style={{ textAlign: 'center', padding: '30px', color: '#6b7280', background: '#f9fafb', borderRadius: '8px' }}>
-                                    {loanStatusFilter === 'Paid Off' ? 'No paid-off loans or salary advances.' : 'No active loans or salary advances.'}
+                                    No active loans or salary advances. Paid-off ones are under History.
                                 </div>
                             )}
                         </div>
