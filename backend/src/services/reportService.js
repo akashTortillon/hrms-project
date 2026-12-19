@@ -113,6 +113,7 @@ export const getDocumentExpiryForecast = async (days = 30) => {
   }).populate("employeeId", "name code department");
 
   const compDocs = await CompanyDocument.find({
+    isActive: { $ne: false },
     expiryDate: { $lte: thresholdDate, $gte: new Date() }
   });
 

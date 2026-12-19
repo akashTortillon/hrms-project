@@ -22,12 +22,51 @@ const companyLocationCondition = async (company) => {
     return { $in: names.map(n => new RegExp(`^\\s*${escapeRegex(n)}\\s*$`, "i")) };
 };
 
+// Only the current version of each document; older versions are history.
+const ACTIVE_ONLY = { isActive: { $ne: false } };
+
+const groupIdOf = (doc) => String(doc.versionGroup || doc._id);
+
+const signDocVersion = async (doc) => ({
+    ...doc,
+    status: computeExpiryStatus(doc.expiryDate),
+    fileUrl: await getSignedFileUrl(doc)
+});
+
+// Attaches `previousVersions` (newest first, signed) to each current document.
+const attachCompanyDocVersions = async (docs) => {
+    const groupIds = [...new Set(docs.map(groupIdOf))];
+    if (groupIds.length === 0) return docs;
+    const old = await CompanyDocument.find({ versionGroup: { $in: groupIds }, isActive: false })
+        .sort({ supersededAt: -1, createdAt: -1 })
+        .lean();
+    const signedOld = await Promise.all(old.map(signDocVersion));
+    const byGroup = {};
+    signedOld.forEach((v) => { (byGroup[String(v.versionGroup)] ||= []).push(v); });
+    return docs.map((d) => ({ ...d, previousVersions: byGroup[groupIdOf(d)] || [] }));
+};
+
+// Same document identity = same type, branch/location and name (case and spacing ignored).
+const sameText = (value) => new RegExp(`^\\s*${escapeRegex(String(value || "").trim())}\\s*$`, "i");
+const findCurrentVersion = async ({ replaces, name, type, location }) => {
+    if (replaces && mongoose.Types.ObjectId.isValid(replaces)) {
+        const doc = await CompanyDocument.findOne({ _id: replaces, ...ACTIVE_ONLY });
+        if (doc) return doc;
+    }
+    if (!name || !type) return null;
+    const locationCond = String(location || "").trim()
+        ? sameText(location)
+        : { $in: [null, ""] };
+    return CompanyDocument.findOne({ ...ACTIVE_ONLY, type, name: sameText(name), location: locationCond })
+        .sort({ createdAt: -1 });
+};
+
 // GET all docs with Filters & Search
 export const getDocs = async (req, res) => {
     try {
         const { search, type, status, company } = req.query;
 
-        let query = {};
+        let query = { ...ACTIVE_ONLY };
 
         // Search by Name (Case Insensitive)
         if (search) {
@@ -45,15 +84,8 @@ export const getDocs = async (req, res) => {
 
         // Status is recomputed from expiryDate below (the stored field goes stale as
         // time passes), so filter on it after fetching rather than in the DB query.
-        const docs = await CompanyDocument.find(query).sort({ expiryDate: 1 });
-        let signedDocs = await Promise.all(
-            docs.map(async (doc) => {
-                const item = doc.toObject();
-                item.status = computeExpiryStatus(item.expiryDate);
-                item.fileUrl = await getSignedFileUrl(item);
-                return item;
-            })
-        );
+        const docs = await CompanyDocument.find(query).sort({ expiryDate: 1 }).lean();
+        let signedDocs = await attachCompanyDocVersions(await Promise.all(docs.map(signDocVersion)));
 
         if (status && status !== "All Status") {
             signedDocs = signedDocs.filter(d => d.status === status);
@@ -72,7 +104,7 @@ export const uploadDoc = async (req, res) => {
             return res.status(400).json({ message: "No file uploaded" });
         }
 
-        const { name, type, location, issueDate, expiryDate } = req.body;
+        const { name, type, location, issueDate, expiryDate, replaces } = req.body;
         const uploaderId = req.user.id || req.user._id;
         const uploaderRole = req.user.role || "Admin"; // Fallback to Admin if undefined
 
@@ -96,7 +128,14 @@ export const uploadDoc = async (req, res) => {
             preferS3: true
         });
 
+        // Re-uploading an existing document (same name/type/branch, or via "Upload new
+        // version") becomes its next version; the old one moves to history.
+        const previous = await findCurrentVersion({ replaces, name, type, location });
+        const newId = new mongoose.Types.ObjectId();
+
         const newDoc = new CompanyDocument({
+            _id: newId,
+            versionGroup: previous ? (previous.versionGroup || previous._id) : newId,
             name,
             type,
             location,
@@ -111,7 +150,16 @@ export const uploadDoc = async (req, res) => {
         });
 
         const savedDoc = await newDoc.save();
-        res.status(201).json(savedDoc);
+
+        if (previous) {
+            previous.isActive = false;
+            previous.supersededAt = new Date();
+            previous.supersededBy = savedDoc._id;
+            if (!previous.versionGroup) previous.versionGroup = previous._id;
+            await previous.save();
+        }
+
+        res.status(201).json({ ...savedDoc.toObject(), replacedId: previous ? previous._id : null });
     } catch (error) {
         res.status(500).json({ message: error.message });
     }
@@ -125,7 +173,22 @@ export const deleteDoc = async (req, res) => {
 
         deleteStoredFile(doc.filePath, doc.storage);
         await CompanyDocument.findByIdAndDelete(req.params.id);
-        res.json({ message: "Document deleted" });
+
+        // Deleting the current version brings back the latest older one, so a wrong
+        // renewal upload can be undone without losing the document.
+        let restored = null;
+        if (doc.isActive !== false) {
+            restored = await CompanyDocument.findOne({ versionGroup: doc.versionGroup || doc._id, isActive: false })
+                .sort({ supersededAt: -1, createdAt: -1 });
+            if (restored) {
+                restored.isActive = true;
+                restored.supersededAt = undefined;
+                restored.supersededBy = undefined;
+                await restored.save();
+            }
+        }
+
+        res.json({ message: "Document deleted", restoredId: restored ? restored._id : null });
     } catch (error) {
         res.status(500).json({ message: error.message });
     }
@@ -152,7 +215,7 @@ export const getDocStats = async (req, res) => {
         };
 
         const isCompanyScope = req.query.scope === "company";
-        const companyDocQuery = {};
+        const companyDocQuery = { ...ACTIVE_ONLY };
         if (isCompanyScope) {
             const locationCond = await companyLocationCondition(req.query.company);
             if (locationCond) companyDocQuery.location = locationCond;

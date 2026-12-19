@@ -4,11 +4,13 @@ import "../../style/UploadDocumentModal.css";
 import { getBranches, companyDocumentTypeService } from "../../services/masterService";
 import { toast } from "react-toastify";
 
-export default function UploadDocumentModal({ onClose, onUpload }) {
+// `replaceDoc` (optional): the current version being renewed. The form is prefilled from
+// it and the upload is sent with `replaces`, so the old copy moves to version history.
+export default function UploadDocumentModal({ onClose, onUpload, replaceDoc = null }) {
     const [form, setForm] = useState({
-        name: "",
-        type: "",
-        location: "",
+        name: replaceDoc?.title || "",
+        type: replaceDoc?.type || "",
+        location: replaceDoc?.rawLocation || "",
         issueDate: "",
         expiryDate: "",
         file: null,
@@ -55,6 +57,7 @@ export default function UploadDocumentModal({ onClose, onUpload }) {
         formData.append("issueDate", form.issueDate);
         formData.append("expiryDate", form.expiryDate);
         formData.append("file", form.file);
+        if (replaceDoc?._id) formData.append("replaces", replaceDoc._id);
 
         onUpload(formData);
     };
@@ -63,11 +66,16 @@ export default function UploadDocumentModal({ onClose, onUpload }) {
         <div className="upload-docs-modal-backdrop">
             <div className="upload-docs-modal-container" onClick={(e) => e.stopPropagation()}>
                 <div className="upload-docs-modal-header">
-                    <h3>Upload Company Document</h3>
+                    <h3>{replaceDoc ? "Upload New Version" : "Upload Company Document"}</h3>
                     <button className="upload-docs-modal-close" onClick={onClose}>✕</button>
                 </div>
 
                 <div className="upload-docs-modal-body">
+                    {replaceDoc && (
+                        <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e40af', borderRadius: '8px', padding: '10px 12px', fontSize: '13px', marginBottom: '14px' }}>
+                            The current copy{replaceDoc.expiryDate && replaceDoc.expiryDate !== 'N/A' ? ` (expiry ${replaceDoc.expiryDate})` : ''} will move to version history.
+                        </div>
+                    )}
                     <div className="upload-docs-grid">
 
                         <div className="input-wrapper">

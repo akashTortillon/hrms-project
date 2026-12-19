@@ -18,6 +18,14 @@ const companyDocSchema = new mongoose.Schema({
         enum: ["Valid", "Expiring Soon", "Expired", "Critical"],
         default: "Valid"
     },
+    // Version history. All versions of one document share `versionGroup` (the first
+    // version's _id). Only the current version is active; uploading a renewal marks the
+    // old one isActive:false + supersededAt/By instead of leaving two live rows.
+    // Rows saved before versioning have no versionGroup - their own _id stands in.
+    isActive: { type: Boolean, default: true, index: true },
+    versionGroup: { type: mongoose.Schema.Types.ObjectId, index: true },
+    supersededAt: { type: Date },
+    supersededBy: { type: mongoose.Schema.Types.ObjectId, ref: "CompanyDocument" },
     uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     uploaderRole: { type: String }, // e.g. "Admin", "HR"
     uploadedAt: { type: Date, default: Date.now }

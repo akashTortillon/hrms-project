@@ -6,6 +6,7 @@ import DocumentsTable from "./DocumentsTable";
 import DocumentsFilter from "./DocumentsFilter";
 import DocumentsGrid from "./DocumentsGrid";
 import ExpiryReminders from "./DocumentExpiryCards";
+import DocumentVersionHistoryModal from "./DocumentVersionHistoryModal.jsx";
 import UploadDocumentModal from "./UploadDocumentModal";
 import UploadEmployeeDocumentModal from "../Employees/UploadEmployeeDocumentModal.jsx";
 import { getDocuments, uploadDocument, deleteDocument, getDocumentStats } from "../../services/documentService";
@@ -35,6 +36,9 @@ function Documents() {
 
   // Delete Modal State
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  // Renewal upload target (current version) and the doc whose version history is open.
+  const [renewDoc, setRenewDoc] = useState(null);
+  const [historyDoc, setHistoryDoc] = useState(null);
   const [deleteId, setDeleteId] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
@@ -161,6 +165,9 @@ function Documents() {
         title: doc.name,
         type: doc.type,
         location: doc.location || "Main Office",
+        rawLocation: doc.location || "",
+        uploadedAt: doc.uploadedAt || doc.createdAt,
+        previousVersions: doc.previousVersions || [],
         department: doc.uploaderRole || "Admin",
         issueDate: doc.issueDate
           ? new Date(doc.issueDate).toISOString().split("T")[0]
@@ -223,10 +230,14 @@ function Documents() {
   // HANDLE UPLOAD
   const handleUpload = async (formData) => {
     try {
-      if (isManager) await uploadDocument(formData);
+      let result = null;
+      if (isManager) result = await uploadDocument(formData);
       else await uploadMyDocument(formData);
-      toast.success("Document uploaded successfully");
+      toast.success(result?.replacedId
+        ? "New version uploaded - the previous copy is in version history"
+        : "Document uploaded successfully");
       setShowUploadModal(false);
+      setRenewDoc(null);
       fetchDocs(); // Refresh list
       fetchStats(); // Refresh stats too
     } catch (error) {
@@ -296,20 +307,31 @@ function Documents() {
       {loading ? (
         <div style={{ padding: 20, textAlign: "center", color: "#6b7280" }}>Loading...</div>
       ) : view === "list" ? (
-        <DocumentsTable documents={documents} onDelete={isManager ? handleDelete : null} />
+        <DocumentsTable
+          documents={documents}
+          onDelete={isManager ? handleDelete : null}
+          onNewVersion={isManager ? setRenewDoc : null}
+          onShowHistory={isManager ? setHistoryDoc : null}
+        />
       ) : (
-        <DocumentsGrid documents={documents} />
+        <DocumentsGrid documents={documents} onShowHistory={isManager ? setHistoryDoc : null} />
       )}
 
       {/* Only show expiry reminders for managers, or maybe personal? */}
       {isManager && <ExpiryReminders documents={documents} />}
 
       {/* MODALS */}
-      {showUploadModal && isManager && (
+      {(showUploadModal || renewDoc) && isManager && (
         <UploadDocumentModal
-          onClose={() => setShowUploadModal(false)}
+          key={renewDoc?._id || "new"}
+          replaceDoc={renewDoc}
+          onClose={() => { setShowUploadModal(false); setRenewDoc(null); }}
           onUpload={handleUpload}
         />
+      )}
+
+      {historyDoc && (
+        <DocumentVersionHistoryModal doc={historyDoc} onClose={() => setHistoryDoc(null)} />
       )}
 
       {showUploadModal && !isManager && (

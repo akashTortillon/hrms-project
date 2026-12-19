@@ -16,7 +16,7 @@ const StatusBadge = ({ status }) => {
   );
 };
 
-const DocumentsGrid = ({ documents = [] }) => {
+const DocumentsGrid = ({ documents = [], onShowHistory }) => {
   return (
     <div className="documents-grid">
       {documents.map((doc) => (
@@ -32,6 +32,15 @@ const DocumentsGrid = ({ documents = [] }) => {
           {/* Title */}
           <h3 className="card-title">{doc.title}</h3>
           <p className="card-location">{doc.location}</p>
+          {onShowHistory && doc.previousVersions?.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onShowHistory(doc)}
+              style={{ background: 'none', border: 'none', padding: 0, color: '#7c3aed', fontSize: 12, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+            >
+              <SvgIcon name="history" size={14} /> {doc.previousVersions.length} previous version{doc.previousVersions.length === 1 ? '' : 's'}
+            </button>
+          )}
 
   {/* Details */}
 <div className="card-meta">

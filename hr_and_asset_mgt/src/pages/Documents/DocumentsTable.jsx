@@ -18,7 +18,7 @@ const StatusBadge = ({ status }) => {
   );
 };
 
-const DocumentsTable = ({ documents = [], onDelete }) => {
+const DocumentsTable = ({ documents = [], onDelete, onNewVersion, onShowHistory }) => {
   const getFileUrl = (path) => {
     if (!path) return "#";
     const apiOrigin = (import.meta.env.VITE_API_BASE || "").replace(/\/api\/?$/, "");
@@ -134,6 +134,27 @@ const DocumentsTable = ({ documents = [], onDelete }) => {
           >
             <SvgIcon name="download" size={18} />
           </span>
+
+          {onNewVersion && !row.isPersonal && (
+            <span
+              onClick={() => onNewVersion(row)}
+              style={{ cursor: 'pointer', color: '#2563eb' }}
+              title="Upload new version (renewal)"
+            >
+              <SvgIcon name="upload" size={18} />
+            </span>
+          )}
+
+          {onShowHistory && row.previousVersions?.length > 0 && (
+            <span
+              onClick={() => onShowHistory(row)}
+              style={{ cursor: 'pointer', color: '#7c3aed', display: 'inline-flex', alignItems: 'center', gap: 2 }}
+              title={`Version history (${row.previousVersions.length + 1} versions)`}
+            >
+              <SvgIcon name="history" size={18} />
+              <span style={{ fontSize: 11, fontWeight: 700 }}>{row.previousVersions.length}</span>
+            </span>
+          )}
 
           {onDelete && (
             <span

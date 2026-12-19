@@ -65,7 +65,7 @@ export const getDashboardSummary = async (req, res) => {
  */
 export const getCompanyDocumentExpiries = async (req, res) => {
   try {
-    const documents = await CompanyDocument.find({ expiryDate: { $ne: null } })
+    const documents = await CompanyDocument.find({ isActive: { $ne: false }, expiryDate: { $ne: null } })
       .sort({ expiryDate: 1 })
       .limit(5);
     res.json(documents);

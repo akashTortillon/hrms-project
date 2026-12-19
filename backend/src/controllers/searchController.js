@@ -57,6 +57,7 @@ export const globalSearch = async (req, res) => {
         // 3. Search Company Documents (If authorized)
         if (canManageDocs) {
             searchPromises.push(CompanyDocument.find({
+                isActive: { $ne: false },
                 $or: [
                     { name: searchRegex },
                     { type: searchRegex }

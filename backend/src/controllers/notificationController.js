@@ -27,6 +27,7 @@ export const getNotifications = async (req, res) => {
 
             // 1. Expiring Documents Check
             const expiringDocsCount = await CompanyDocument.countDocuments({
+                isActive: { $ne: false },
                 status: { $in: ["Expiring Soon", "Critical"] }
             });
             if (expiringDocsCount > 0) {
@@ -116,7 +117,7 @@ export const getUnreadCount = async (req, res) => {
 
         if (isAdmin) {
             let virtualCount = 0;
-            const expiringDocs = await CompanyDocument.countDocuments({ status: { $in: ["Expiring Soon", "Critical"] } });
+            const expiringDocs = await CompanyDocument.countDocuments({ isActive: { $ne: false }, status: { $in: ["Expiring Soon", "Critical"] } });
             const pendingReqs = await Request.countDocuments({ status: "PENDING" });
             const currentMonth = new Date().getMonth() + 1;
             const currentYear = new Date().getFullYear();
