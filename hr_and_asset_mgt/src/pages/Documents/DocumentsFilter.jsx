@@ -36,19 +36,10 @@ const DocumentsFilter = ({
         </div>
 
         {/* Type Filter */}
-        <div style={{ width: '100%', maxWidth: '100%' }}>
+        <div className="filter-select">
           <select
             value={type}
             onChange={(e) => onTypeChange(e.target.value)}
-            style={{
-              width: "100%",
-              padding: "8px 12px",
-              borderRadius: "8px",
-              border: "1px solid #e2e8f0",
-              backgroundColor: "white",
-              fontSize: "14px",
-              height: "40px"
-            }}
           >
             {typeOptions.map(opt => (
               <option key={opt} value={opt}>{opt}</option>
@@ -57,19 +48,10 @@ const DocumentsFilter = ({
         </div>
 
         {/* Status Filter */}
-        <div style={{ width: '100%', maxWidth: '100%' }}>
+        <div className="filter-select">
           <select
             value={status}
             onChange={(e) => onStatusChange(e.target.value)}
-            style={{
-              width: "100%",
-              padding: "8px 12px",
-              borderRadius: "8px",
-              border: "1px solid #e2e8f0",
-              backgroundColor: "white",
-              fontSize: "14px",
-              height: "40px"
-            }}
           >
             {statusOptions.map(opt => (
               <option key={opt} value={opt}>{opt}</option>
@@ -79,19 +61,10 @@ const DocumentsFilter = ({
 
         {/* Company Filter (company documents view only) */}
         {showCompanyFilter && (
-          <div style={{ width: '100%', maxWidth: '100%' }}>
+          <div className="filter-select">
             <select
               value={company}
               onChange={(e) => onCompanyChange(e.target.value)}
-              style={{
-                width: "100%",
-                padding: "8px 12px",
-                borderRadius: "8px",
-                border: "1px solid #e2e8f0",
-                backgroundColor: "white",
-                fontSize: "14px",
-                height: "40px"
-              }}
             >
               <option value="">All Companies</option>
               {companyOptions.map(c => (

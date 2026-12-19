@@ -228,17 +228,21 @@
 /* Top Row */
 .filter-controls {
   display: flex;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 12px;
   align-items: center;
 }
 
-/* Search */
+/* Search takes the free space; the dropdowns stay compact. */
 .search-box {
-  flex: 1;
+  flex: 1 1 280px;
+  min-width: 240px;
+  height: 42px;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 14px;
+  padding: 0 14px;
   border: 1px solid #d0d5dd;
   border-radius: 10px;
 }
@@ -256,9 +260,20 @@
 }
 
 /* Dropdowns */
+.filter-controls .filter-select {
+  flex: 0 0 180px;
+}
+
+@media (max-width: 640px) {
+  .filter-controls .filter-select {
+    flex: 1 1 100%;
+  }
+}
+
 .filter-controls select {
-  min-width: 160px;
-  padding: 12px 14px;
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
   border-radius: 10px;
   border: 1px solid #d0d5dd;
   background: #fff;
