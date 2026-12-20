@@ -1247,6 +1247,11 @@ body {
   filter: brightness(0) invert(1);
 }
 
+/* ~#7c3aed (violet) for black-filled svg icons */
+.svg-icon-purple {
+  filter: invert(27%) sepia(83%) saturate(3340%) hue-rotate(255deg) brightness(91%) contrast(96%);
+}
+
 /* ===================================================================
    GLOBAL DROPDOWN VIEWPORT CONSTRAINTS
    Prevents all dropdowns from overflowing viewport boundaries

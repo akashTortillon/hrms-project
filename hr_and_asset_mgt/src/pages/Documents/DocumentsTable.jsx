@@ -141,7 +141,7 @@ const DocumentsTable = ({ documents = [], onDelete, onNewVersion, onShowHistory 
               style={{ cursor: 'pointer', color: '#2563eb' }}
               title="Upload new version (renewal)"
             >
-              <SvgIcon name="upload" size={18} />
+              <SvgIcon name="upload" size={18} autoColor={false} className="svg-icon-blue" />
             </span>
           )}
 
@@ -151,7 +151,7 @@ const DocumentsTable = ({ documents = [], onDelete, onNewVersion, onShowHistory 
               style={{ cursor: 'pointer', color: '#7c3aed', display: 'inline-flex', alignItems: 'center', gap: 2 }}
               title={`Version history (${row.previousVersions.length + 1} versions)`}
             >
-              <SvgIcon name="history" size={18} />
+              <SvgIcon name="history" size={18} autoColor={false} className="svg-icon-purple" />
               <span style={{ fontSize: 11, fontWeight: 700 }}>{row.previousVersions.length}</span>
             </span>
           )}

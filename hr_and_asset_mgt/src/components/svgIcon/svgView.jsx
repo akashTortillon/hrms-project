@@ -1,7 +1,9 @@
 import { svgIcons } from "./svgViewModel.js";
 import "../../style/layout.css";
 
-export default function SvgIcon({ name, size = 24, className = "", ...props }) {
+// autoColor=false skips the name-based tint below (e.g. "upload" is auto-tinted white for
+// blue buttons, which makes it invisible on a white table row).
+export default function SvgIcon({ name, size = 24, className = "", autoColor = true, ...props }) {
   const key = Object.keys(svgIcons).find((path) =>
     path.toLowerCase().includes(`${name}.svg`.toLowerCase())
   );
@@ -16,7 +18,9 @@ export default function SvgIcon({ name, size = 24, className = "", ...props }) {
   const lowerName = name.toLowerCase();
 
   // Logic to auto-color specific icons if requested
-  if (lowerName.includes("delete") || lowerName.includes("trash") || lowerName.includes("remove")) {
+  if (!autoColor) {
+    colorClass = "";
+  } else if (lowerName.includes("delete") || lowerName.includes("trash") || lowerName.includes("remove")) {
     colorClass = "svg-icon-red";
   } else if (lowerName.includes("edit") || lowerName.includes("pencil") || lowerName.includes("create") || lowerName.includes("eye") || lowerName.includes("view")) {
     colorClass = "svg-icon-blue";

@@ -38,7 +38,7 @@ const DocumentsGrid = ({ documents = [], onShowHistory }) => {
               onClick={() => onShowHistory(doc)}
               style={{ background: 'none', border: 'none', padding: 0, color: '#7c3aed', fontSize: 12, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
             >
-              <SvgIcon name="history" size={14} /> {doc.previousVersions.length} previous version{doc.previousVersions.length === 1 ? '' : 's'}
+              <SvgIcon name="history" size={14} autoColor={false} className="svg-icon-purple" /> {doc.previousVersions.length} previous version{doc.previousVersions.length === 1 ? '' : 's'}
             </button>
           )}
 
