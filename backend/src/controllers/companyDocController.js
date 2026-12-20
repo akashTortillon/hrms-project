@@ -13,8 +13,18 @@ import { computeExpiryStatus } from "../utils/expiryStatus.js";
 // or null when no filter is requested. An invalid or unknown id (or a company with no
 // branches) yields a condition that matches nothing. Docs whose location is not a
 // branch name (e.g. "Main Office") therefore only appear under "All Companies".
-const companyLocationCondition = async (company) => {
-    if (!company || company === "All Companies") return null;
+// `branch` (a BRANCH master id) narrows further to that one branch; it must belong to the
+// selected company when one is given, else nothing matches.
+const companyLocationCondition = async (company, branch) => {
+    const noCompany = !company || company === "All Companies";
+    if (branch && branch !== "All Branches") {
+        if (!mongoose.Types.ObjectId.isValid(branch)) return { $in: [] };
+        const b = await Master.findOne({ _id: branch, type: "BRANCH" }, { name: 1, parentId: 1 }).lean();
+        if (!b || !(b.name || "").trim()) return { $in: [] };
+        if (!noCompany && String(b.parentId || "") !== String(company)) return { $in: [] };
+        return { $in: [new RegExp(`^\\s*${escapeRegex(b.name.trim())}\\s*$`, "i")] };
+    }
+    if (noCompany) return null;
     if (!mongoose.Types.ObjectId.isValid(company)) return { $in: [] };
     const branches = await Master.find({ type: "BRANCH", parentId: company }, { name: 1 }).lean();
     const names = branches.map(b => (b.name || "").trim()).filter(Boolean);
@@ -39,6 +49,7 @@ const attachCompanyDocVersions = async (docs) => {
     if (groupIds.length === 0) return docs;
     const old = await CompanyDocument.find({ versionGroup: { $in: groupIds }, isActive: false })
         .sort({ supersededAt: -1, createdAt: -1 })
+        .populate("uploadedBy", "name")
         .lean();
     const signedOld = await Promise.all(old.map(signDocVersion));
     const byGroup = {};
@@ -64,7 +75,7 @@ const findCurrentVersion = async ({ replaces, name, type, location }) => {
 // GET all docs with Filters & Search
 export const getDocs = async (req, res) => {
     try {
-        const { search, type, status, company } = req.query;
+        const { search, type, status, company, branch } = req.query;
 
         let query = { ...ACTIVE_ONLY };
 
@@ -74,7 +85,7 @@ export const getDocs = async (req, res) => {
         }
 
         // Filter by Company (derived from the doc's branch location)
-        const locationCond = await companyLocationCondition(company);
+        const locationCond = await companyLocationCondition(company, branch);
         if (locationCond) query.location = locationCond;
 
         // Filter by Type
@@ -84,7 +95,7 @@ export const getDocs = async (req, res) => {
 
         // Status is recomputed from expiryDate below (the stored field goes stale as
         // time passes), so filter on it after fetching rather than in the DB query.
-        const docs = await CompanyDocument.find(query).sort({ expiryDate: 1 }).lean();
+        const docs = await CompanyDocument.find(query).sort({ expiryDate: 1 }).populate("uploadedBy", "name").lean();
         let signedDocs = await attachCompanyDocVersions(await Promise.all(docs.map(signDocVersion)));
 
         if (status && status !== "All Status") {
@@ -217,7 +228,7 @@ export const getDocStats = async (req, res) => {
         const isCompanyScope = req.query.scope === "company";
         const companyDocQuery = { ...ACTIVE_ONLY };
         if (isCompanyScope) {
-            const locationCond = await companyLocationCondition(req.query.company);
+            const locationCond = await companyLocationCondition(req.query.company, req.query.branch);
             if (locationCond) companyDocQuery.location = locationCond;
         }
         const companyDocs = await CompanyDocument.find(companyDocQuery, { expiryDate: 1 });

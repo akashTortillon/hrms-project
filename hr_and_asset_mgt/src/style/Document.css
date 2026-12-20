@@ -260,12 +260,12 @@
 }
 
 /* Dropdowns */
-.filter-controls .filter-select {
+.filter-controls .doc-filter-select {
   flex: 0 0 180px;
 }
 
 @media (max-width: 640px) {
-  .filter-controls .filter-select {
+  .filter-controls .doc-filter-select {
     flex: 1 1 100%;
   }
 }

@@ -11,7 +11,7 @@ import UploadDocumentModal from "./UploadDocumentModal";
 import UploadEmployeeDocumentModal from "../Employees/UploadEmployeeDocumentModal.jsx";
 import { getDocuments, uploadDocument, deleteDocument, getDocumentStats } from "../../services/documentService";
 import { getMyDocuments, uploadMyDocument } from "../../services/employeeDocumentService";
-import { companyDocumentTypeService, documentTypeService, getCompanies } from "../../services/masterService";
+import { companyDocumentTypeService, documentTypeService, getCompanies, getBranches } from "../../services/masterService";
 import { toast } from "react-toastify";
 import DeleteConfirmationModal from "../../components/reusable/DeleteConfirmationModal";
 import { useRole } from "../../contexts/RoleContext";
@@ -25,6 +25,8 @@ function Documents() {
   const [typeOptions, setTypeOptions] = useState(["All Types"]);
   // Company filter options ({ _id, name }); a doc's company is derived server-side from its branch location
   const [companyOptions, setCompanyOptions] = useState([]);
+  // All active branches ({ _id, name, parentId }); the Branch dropdown lists those of the picked company
+  const [branchOptions, setBranchOptions] = useState([]);
   // Static status options since backend calculates them
   const statusOptions = ["All Status", "Valid", "Expiring Soon", "Critical", "Expired"];
 
@@ -49,6 +51,11 @@ function Documents() {
   const type = searchParams.get("type") || "All Types";
   const statusFilter = searchParams.get("status") || "All Status";
   const company = searchParams.get("company") || "";
+  const branch = searchParams.get("branch") || "";
+  const companyBranches = useMemo(
+    () => (company ? branchOptions.filter(b => String(b.parentId?._id || b.parentId || "") === company) : []),
+    [branchOptions, company]
+  );
 
   // FETCH DATA
   useEffect(() => {
@@ -58,7 +65,7 @@ function Documents() {
   // Stats follow the company filter so the cards match the list
   useEffect(() => {
     fetchStats();
-  }, [role, isManager, company]);
+  }, [role, isManager, company, branch]);
 
   const fetchMasters = async () => {
     try {
@@ -75,8 +82,9 @@ function Documents() {
       }
 
       if (isManager) {
-        const companies = await getCompanies();
+        const [companies, branches] = await Promise.all([getCompanies(), getBranches()]);
         setCompanyOptions(Array.isArray(companies) ? companies.filter(c => c.isActive !== false) : []);
+        setBranchOptions(Array.isArray(branches) ? branches.filter(b => b.isActive !== false) : []);
       }
     } catch (err) {
       console.error("Failed to fetch filter options", err);
@@ -89,6 +97,7 @@ function Documents() {
     try {
       const params = { scope: "company" };
       if (company) params.company = company;
+      if (company && branch) params.branch = branch;
       const data = await getDocumentStats(params);
       setStats(data);
     } catch (err) {
@@ -102,7 +111,7 @@ function Documents() {
       fetchDocs();
     }, 400); // 400ms debounce
     return () => clearTimeout(timer);
-  }, [search, type, statusFilter, company, role]);
+  }, [search, type, statusFilter, company, branch, role]);
 
   const fetchDocs = async () => {
     setLoading(true);
@@ -118,6 +127,7 @@ function Documents() {
         if (type !== "All Types") params.type = type;
         if (statusFilter !== "All Status") params.status = statusFilter;
         if (company) params.company = company;
+        if (company && branch) params.branch = branch;
 
         data = await getDocuments(params);
         formatted = formatCompanyDocs(data);
@@ -167,6 +177,7 @@ function Documents() {
         location: doc.location || "Main Office",
         rawLocation: doc.location || "",
         uploadedAt: doc.uploadedAt || doc.createdAt,
+        uploadedByName: doc.uploadedBy?.name || "",
         previousVersions: doc.previousVersions || [],
         department: doc.uploaderRole || "Admin",
         issueDate: doc.issueDate
@@ -223,6 +234,8 @@ function Documents() {
       } else {
         newParams.delete(key);
       }
+      // A branch belongs to one company - picking another company clears it.
+      if (key === "company") newParams.delete("branch");
       return newParams;
     });
   };
@@ -297,6 +310,9 @@ function Documents() {
         company={company}
         onCompanyChange={(val) => updateFilter("company", val)}
         companyOptions={companyOptions}
+        branch={branch}
+        onBranchChange={(val) => updateFilter("branch", val)}
+        branchOptions={companyBranches}
         total={documents.length}
         view={view}
         onViewChange={setView}

@@ -18,7 +18,10 @@ const DocumentsFilter = ({
   showCompanyFilter = false,
   company = "",
   onCompanyChange,
-  companyOptions = []
+  companyOptions = [],
+  branch = "",
+  onBranchChange,
+  branchOptions = []
 }) => {
   return (
     <div className="documents-filter">
@@ -36,7 +39,7 @@ const DocumentsFilter = ({
         </div>
 
         {/* Type Filter */}
-        <div className="filter-select">
+        <div className="doc-filter-select">
           <select
             value={type}
             onChange={(e) => onTypeChange(e.target.value)}
@@ -48,7 +51,7 @@ const DocumentsFilter = ({
         </div>
 
         {/* Status Filter */}
-        <div className="filter-select">
+        <div className="doc-filter-select">
           <select
             value={status}
             onChange={(e) => onStatusChange(e.target.value)}
@@ -61,7 +64,7 @@ const DocumentsFilter = ({
 
         {/* Company Filter (company documents view only) */}
         {showCompanyFilter && (
-          <div className="filter-select">
+          <div className="doc-filter-select">
             <select
               value={company}
               onChange={(e) => onCompanyChange(e.target.value)}
@@ -69,6 +72,22 @@ const DocumentsFilter = ({
               <option value="">All Companies</option>
               {companyOptions.map(c => (
                 <option key={c._id} value={c._id}>{c.name}</option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {/* Branch Filter - appears once a company is picked, lists that company's branches */}
+        {showCompanyFilter && company && (
+          <div className="doc-filter-select">
+            <select
+              value={branch}
+              onChange={(e) => onBranchChange(e.target.value)}
+              aria-label="Filter by branch"
+            >
+              <option value="">All Branches</option>
+              {branchOptions.map(b => (
+                <option key={b._id} value={b._id}>{b.name}</option>
               ))}
             </select>
           </div>
