@@ -145,14 +145,18 @@ const DocumentsTable = ({ documents = [], onDelete, onNewVersion, onShowHistory 
             </span>
           )}
 
-          {onShowHistory && row.previousVersions?.length > 0 && (
+          {/* Shown on every company document: one with no renewals yet has just Version 1.
+              The badge counts versions once there is more than one. */}
+          {onShowHistory && !row.isPersonal && (
             <span
               onClick={() => onShowHistory(row)}
               style={{ cursor: 'pointer', color: '#7c3aed', display: 'inline-flex', alignItems: 'center', gap: 2 }}
-              title={`Version history (${row.previousVersions.length + 1} versions)`}
+              title={`Version history (${(row.previousVersions?.length || 0) + 1} version${row.previousVersions?.length ? 's' : ''})`}
             >
               <SvgIcon name="history" size={18} autoColor={false} className="svg-icon-purple" />
-              <span style={{ fontSize: 11, fontWeight: 700 }}>{row.previousVersions.length}</span>
+              {row.previousVersions?.length > 0 && (
+                <span style={{ fontSize: 11, fontWeight: 700 }}>{row.previousVersions.length + 1}</span>
+              )}
             </span>
           )}
 
