@@ -222,9 +222,11 @@ export const isWeekOffYMD = (ymd, employee, systemDefault = {}) =>
 
 // Holiday set + company default week-off settings, loaded once per request.
 export const getLeaveCalendarContext = async () => {
-  const settings = await SystemSettings.findOne().select("holidays defaultWorkingDayType defaultWeekOffDays");
+  const settings = await SystemSettings.findOne().select("holidays defaultWorkingDayType defaultWeekOffDays leaveCountsOffDays");
   return {
     holidaySet: holidaySetFromHolidays(settings?.holidays || []),
+    // System Settings > "Count weekly offs & holidays inside leave": every calendar day is a leave day
+    countOffDays: settings?.leaveCountsOffDays === true,
     systemDefault: {
       workingDayType: settings?.defaultWorkingDayType,
       weekOffDays: settings?.defaultWeekOffDays
@@ -242,8 +244,8 @@ export const listLeaveDates = (fromYMD, toYMD, employee, ctx = {}) => {
   const holidaySet = ctx.holidaySet || new Set();
   const dates = [];
   for (let d = from; d <= to; d = addDaysYMD(d, 1)) {
-    if (holidaySet.has(d)) continue;
-    if (isWeekOffYMD(d, employee, ctx.systemDefault)) continue;
+    if (!ctx.countOffDays && holidaySet.has(d)) continue;
+    if (!ctx.countOffDays && isWeekOffYMD(d, employee, ctx.systemDefault)) continue;
     dates.push(d);
     if (dates.length > 400) break; // safety net against absurd ranges
   }
@@ -268,7 +270,7 @@ export const leaveDatesForCount = (fromYMD, count, employee, ctx = {}) => {
   const dates = [];
   let d = String(fromYMD).slice(0, 10);
   for (let guard = 0; dates.length < Math.ceil(count) && guard < 800; guard++, d = addDaysYMD(d, 1)) {
-    if (holidaySet.has(d) || isWeekOffYMD(d, employee, ctx.systemDefault)) continue;
+    if (!ctx.countOffDays && (holidaySet.has(d) || isWeekOffYMD(d, employee, ctx.systemDefault))) continue;
     dates.push(d);
   }
   return dates;

@@ -117,7 +117,8 @@ export default function useSystemSettings() {
                     dateFormat: data.dateFormat,
                     timezone: data.timezone,
                     fiscalYearStart: data.fiscalYearStart,
-                    sandwichRuleEnabled: data.sandwichRuleEnabled !== false
+                    sandwichRuleEnabled: data.sandwichRuleEnabled !== false,
+                    leaveCountsOffDays: data.leaveCountsOffDays === true
                 });
                 setHolidays(data.holidays || []);
                 setAllowanceTypes(data.allowanceTypes || []);

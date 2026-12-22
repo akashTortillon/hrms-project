@@ -29,6 +29,10 @@ const systemSettingsSchema = new mongoose.Schema({
     // Payroll "sandwich rule": a weekend/holiday between two absences is deducted as unpaid.
     // ON by default so existing payroll results don't change; a client can switch it off.
     sandwichRuleEnabled: { type: Boolean, default: true },
+    // Leave day counting: when ON, weekly offs and holidays inside a leave range count as
+    // leave days (calendar days - "30 days from 6 Jan" ends 4 Feb and deducts 30). OFF keeps
+    // the working-day count (they are skipped and the leave runs longer).
+    leaveCountsOffDays: { type: Boolean, default: false },
     holidays: [holidaySchema],
     notifications: [notificationSchema],
     allowanceTypes: [allowanceTypeSchema]

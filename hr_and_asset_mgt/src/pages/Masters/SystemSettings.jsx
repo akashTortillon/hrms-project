@@ -157,6 +157,22 @@ export default function SystemSettings() {
               className="toggle-switch"
             />
           </div>
+          <div className="toggle-item">
+            <div>
+              <div className="toggle-title">Count Weekly Offs &amp; Holidays in Leave</div>
+              <div className="toggle-desc">
+                ON: leave days are calendar days, weekends/holidays inside a leave are deducted
+                (30 days from 6 Jan ends 4 Feb). OFF: they are skipped and the leave runs longer.
+                Applies to new requests; approved leaves keep their days.
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={settings.leaveCountsOffDays === true}
+              onChange={(e) => handleSettingsChange("leaveCountsOffDays", e.target.checked)}
+              className="toggle-switch"
+            />
+          </div>
         </div>
       </MastersCard>
 
